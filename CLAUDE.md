@@ -18,3 +18,4 @@
 - Farben: `farbe.js` rechnet, Karten folgen der App-Farbe (`--karte`), `t.farbe` ist die eigene Farbe eines Tickets. Weitergabe-Links tragen die Farbe als letztes, optionales Feld.
 - Balken über den Android-Tasten: Chrome nimmt `theme_color` aus dem Manifest. `leiste()` legt ein Manifest mit der gewählten Farbe in den Cache `tickets-manifest`, `sw.js` liefert es aus. Chrome liest es nur etwa einmal am Tag neu. School Desk macht es genauso.
 - `/contents/` von GitHub liefert Binärdateien manchmal in UTF-8 umgewandelt, je nach Inhalt. `lade()` prüft deshalb die Git-Prüfsumme und holt die Datei sonst über `/git/blobs/`. Binäres nie ohne diese Prüfung lesen.
+- Ausweise (Art `ausweis`, seit v12 statt Gutscheinen): `t.mit` sind die Inhaber, `t.datum` ist „gültig bis“. Keine Weitergabe, kein Kalender, Originale bleiben.

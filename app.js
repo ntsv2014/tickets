@@ -2,18 +2,17 @@
 {
 const LS='tickets.cfg', THEME='tickets.theme', $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const eur=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
 const ico=(d,n=24,w=1.8)=>`<svg viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I={
   event:'<path d="M3 8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2.5a1.5 1.5 0 0 0 0 3V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2.5a1.5 1.5 0 0 0 0-3z"/><path d="M14.5 7v2M14.5 11v2M14.5 15v2"/>',
   flug:'<path d="M12 3c-.9 0-1.5 1-1.5 2.3V9L3 13.5v2l7.500-2.300v4L8 19v1.500l4-1 4 1V19l-2.500-1.800v-4L21 15.500v-2L13.500 9V5.300C13.500 4 12.900 3 12 3z"/>',
   bahn:'<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 20.500l1.500-3.500M15 20.500 13.500 17M9.500 14h.01M14.500 14h.01"/>',
-  gutschein:'<rect x="3.500" y="9" width="17" height="4" rx="1"/><path d="M5 13v7h14v-7M12 9v11M12 9S10.800 4 8.300 4.500 8.500 9 12 9zM12 9s1.200-5 3.700-4.500S15.500 9 12 9z"/>',
+  ausweis:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.500" cy="10.500" r="2"/><path d="M5.500 15.500c.5-1.600 1.600-2.300 3-2.300s2.500.7 3 2.300M14.500 9.500h3.500M14.500 13h3.500"/>',
   sonst:'<rect x="4" y="4" width="16" height="16" rx="2.500"/><path d="M8 9h8M8 13h8M8 17h4"/>',
   plus:'<path d="M12 5v14M5 12h14"/>', zurueck:'<path d="M15 5l-7 7 7 7"/>', info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   neu:'<path d="M20 12a8 8 0 1 1-2.340-5.660"/><path d="M20 4v5h-5"/>', stift:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>', datei:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
   kamera:'<path d="M4 8h3l1.500-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>', teilen:'<path d="M12 15V4M8 7.500 12 4l4 3.500M5 12v8h14v-8"/>', weg:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', kal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>', qr:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500H14zM20 14v3M17 20h3M14 20h.01"/>', x:'<path d="M6 6l12 12M18 6 6 18"/>'};
-const ART={event:'Event',flug:'Flug',bahn:'Bahn',gutschein:'Gutschein',sonst:'Sonstiges'};
+const ART={event:'Event',flug:'Flug',bahn:'Bahn',ausweis:'Ausweis',sonst:'Sonstiges'};
 const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
 // „Wer kommt mit?“ fragen nur die Geräte der Eltern; den Namen kennt die Einkaufsliste
 const FAMILIE=['Barbara','Ingo','Jette','Johannes'], ELTERN=['Barbara','Ingo'];
@@ -25,7 +24,7 @@ const ICH=FAMILIE.includes(ich())?ich():'Ingo', INDEX='index.enc', TRESOR='treso
    Geteiltes ändern die Eltern und wer es angelegt hat. */
 const gt=t=>t.sicht==='teilnehmer'&&!t.del, von=t=>t.von||'Ingo', sieht=t=>FAMILIE.filter(n=>n===von(t)||t.mit?.includes(n)),
   meins=t=>!t.del&&(von(t)===ICH||(gt(t)&&sieht(t).includes(ICH))), darf=t=>von(t)===ICH||ELTERN.includes(ICH);
-const FILTER=[['alle','Alle'],['tickets','Tickets'],['gutschein','Gutscheine']];
+const FILTER=[['alle','Alle'],['tickets','Tickets'],['ausweis','Ausweise']];
 
 /* ---------- Speicher auf dem Gerät: verschlüsselte Daten und der Familienschlüssel ---------- */
 let dbp=null;
@@ -283,20 +282,20 @@ function zeichne(){
 }
 function liste(){
   gezeigt=fehler;
-  const da=items.filter(t=>meins(t)&&(filter==='alle'||(filter==='gutschein')===(t.art==='gutschein')));
+  const da=items.filter(t=>meins(t)&&(filter==='alle'||(filter==='ausweis')===(t.art==='ausweis')));
   const s=(a,b)=>(a.datum||'9999')+(a.zeit||'99')<(b.datum||'9999')+(b.zeit||'99')?-1:1;
   const akt=da.filter(t=>!alt(t)).sort(s), alte=da.filter(alt).sort((a,b)=>s(b,a));
-  const zeile=t=>{const g=t.art==='gutschein', n=t.codes?gruppen(t.codes).length:0;
-    const u=[t.datum?(g?'bis '+dKurz(t.datum):dKurz(t.datum)+(t.zeit?', '+t.zeit+' Uhr':'')):'',g?'':t.ort].filter(Boolean).join(' · ')||ART[t.art];
-    const r=g?(t.rest!=null?eur.format(t.rest):''):alt(t)?'':t.datum&&relTag(t.datum)||'';
-    return `<a class="t ${t.art}${alt(t)?' alt':''}" href="#t-${t.id}"${kStil(t)}><div class="sym">${ico(I[t.art],26)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+' Tickets':''}</span></div><div class="r">${esc(r)}</div></a>`};
-  const T=akt.filter(t=>t.art!=='gutschein'), G=akt.filter(t=>t.art==='gutschein');
+  const zeile=t=>{const g=t.art==='ausweis', n=t.codes?gruppen(t.codes).length:0;
+    const u=(g?[(t.mit||[]).join(', '),t.datum&&'bis '+dKurz(t.datum)]:[t.datum&&dKurz(t.datum)+(t.zeit?', '+t.zeit+' Uhr':''),t.ort]).filter(Boolean).join(' · ')||ART[t.art];
+    const r=g||alt(t)?'':t.datum&&relTag(t.datum)||'';
+    return `<a class="t ${t.art}${alt(t)?' alt':''}" href="#t-${t.id}"${kStil(t)}><div class="sym">${ico(I[t.art],26)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+(g?' Codes':' Tickets'):''}</span></div><div class="r">${esc(r)}</div></a>`};
+  const T=akt.filter(t=>t.art!=='ausweis'), A=akt.filter(t=>t.art==='ausweis').sort((a,b)=>a.titel.localeCompare(b.titel,'de'));
   const block=(n,l)=>l.length?(filter==='alle'?`<h2>${n}</h2>`:'')+`<div class="liste">${l.map(zeile).join('')}</div>`:'';
   $('#main').innerHTML=(fehler&&fehler!=='offline'?`<div class="hinweis" role="alert">${esc(fehler)}</div>`:'')+
     (!roh&&tresor?.v===1?'<div class="hinweis">Ab jetzt ohne Passwort. Dafür bitte noch einmal das bisherige eingeben. Die Tickets bleiben erhalten.<br><button class="btn" id="ums" style="margin-top:10px">Umstellen</button></div>':'')+
     (geteilt.length?'<div class="hinweis">Geteilte Datei wird gelesen …</div>':'')+
-    (akt.length?block('Tickets',T)+block('Gutscheine',G):`<div class="leer">${alte.length?'Nichts Aktuelles.':'Noch nichts abgelegt.'}<br><button class="btn" id="erst">Hinzufügen</button></div>`)+
-    (alte.length?`<details class="alt"><summary>Vergangen und eingelöst (${alte.length})</summary><div class="liste">${alte.map(zeile).join('')}</div></details>`:'')+
+    (akt.length?block('Tickets',T)+block('Ausweise',A):`<div class="leer">${alte.length?'Nichts Aktuelles.':'Noch nichts abgelegt.'}<br><button class="btn" id="erst">Hinzufügen</button></div>`)+
+    (alte.length?`<details class="alt"><summary>Vergangen und abgelaufen (${alte.length})</summary><div class="liste">${alte.map(zeile).join('')}</div></details>`:'')+
     `<p class="foot" id="stand">${stand()}</p>`;
   $('#erst')&&($('#erst').onclick=neu); $('#ums')&&($('#ums').onclick=()=>{phase='pw';zeichne()});
 }
@@ -308,12 +307,12 @@ function gruppen(cs){
   return out.map(x=>x.i);
 }
 const klasse=c=>/PDF417/i.test(c.f)?'pdf417':Import.linear(c.f)?'breit':'';
-function codeHtml(t,i,l=true){const c=t.codes[i];return `<button class="code ${klasse(c)}" data-i="${i}" aria-label="Code groß zeigen"><img alt="${esc(c.f)}" data-c="${i}">${l&&c.l&&c.l!==c.wer?`<small>${esc(c.l)}</small>`:''}${Import.linear(c.f)||(t.art==='gutschein'&&c.t.length<=30)?`<small>${esc(c.t)}</small>`:''}</button>`}
+function codeHtml(t,i,l=true){const c=t.codes[i];return `<button class="code ${klasse(c)}" data-i="${i}" aria-label="Code groß zeigen"><img alt="${esc(c.f)}" data-c="${i}">${l&&c.l&&c.l!==c.wer?`<small>${esc(c.l)}</small>`:''}${Import.linear(c.f)||(t.art==='ausweis'&&c.t.length<=30)?`<small>${esc(c.t)}</small>`:''}</button>`}
 async function male(el,codes){for(const im of el.querySelectorAll('img[data-c]')) try{im.src=await Import.bild(codes[+im.dataset.c])}catch{im.replaceWith('Code lässt sich nicht zeichnen, bitte das Original zeigen.')}}
 // alle Tickets derselben Veranstaltung, auch wenn sie in getrennten Einträgen liegen: [{t, i:[Codes]}]
 const norm=x=>(x||'').toLowerCase().replace(/[^\p{L}\d]/gu,'');
 function karten(t){
-  const gl=t.datum&&t.art!=='gutschein'?items.filter(x=>meins(x)&&x.id!==t.id&&x.art===t.art&&x.datum===t.datum&&norm(x.titel)===norm(t.titel)&&(!x.zeit||!t.zeit||x.zeit===t.zeit)&&!x.fertig===!t.fertig).map(Felder.alt):[];
+  const gl=t.datum&&t.art!=='ausweis'?items.filter(x=>meins(x)&&x.id!==t.id&&x.art===t.art&&x.datum===t.datum&&norm(x.titel)===norm(t.titel)&&(!x.zeit||!t.zeit||x.zeit===t.zeit)&&!x.fertig===!t.fertig).map(Felder.alt):[];
   return [t,...gl].sort((a,b)=>a.id<b.id?-1:1).flatMap(x=>gruppen(x.codes||[]).map(i=>({t:x,i})));
 }
 const werHtml=c=>c.wer?`<div class="wer">${esc(c.wer)}</div>`:'';
@@ -321,7 +320,7 @@ function blaettern(box,fertig){let z=0;const f=()=>{clearTimeout(z);z=setTimeout
 function ansicht(t){
   const K=karten(t), n=K.length; const mein=k=>k.t.id===t.id&&k.t.codes[k.i[0]].wer===ICH;
   let nr=Math.max(0,K.some(mein)?K.findIndex(mein):K.findIndex(k=>k.t.id===t.id)); // zuerst das eigene Ticket
-  $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}"${kStil(t)}><div class="kopf"><b>${esc(t.titel)}</b>${t.datum?`<span>${t.art==='gutschein'?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
+  $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}"${kStil(t)}><div class="kopf"><b>${esc(t.titel)}</b>${t.datum?`<span>${t.art==='ausweis'?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
     ${n&&t.codes.length?`<div class="codes" id="codes">${K.map((k,x)=>`<div class="seite" data-k="${x}">${werHtml(k.t.codes[k.i[0]])}${k.i.map((i,j)=>codeHtml(k.t,i,j===k.i.length-1||k.t.codes[i].l!==k.t.codes[k.i[k.i.length-1]].l)).join('')}</div>`).join('')}</div>${n>1?`<div class="punkte" id="zahl"></div>`:''}`:''}
     <div id="unten"></div></div><div id="tat"></div></div>`;
   const da=!!$('#codes'), zahl=()=>{if($('#zahl'))$('#zahl').textContent=nr+1+' / '+n};
@@ -335,19 +334,18 @@ function ansicht(t){
   scrollTo(0,0); wach(da);
 }
 function einzelheiten(t,k){
-  const g=t.art==='gutschein', ev=t.art==='event', f=(l,v,c='')=>v||v===0?`<div class="${c}"><span>${l}</span><b>${esc(v)}</b></div>`:'';
+  const g=t.art==='ausweis', ev=t.art==='event', f=(l,v,c='')=>v||v===0?`<div class="${c}"><span>${l}</span><b>${esc(v)}</b></div>`:'';
   const frist=ev&&t.datum&&t.dateien?.length?lokal(t.datum):null; frist?.setDate(frist.getDate()+1);
   const wer=k&&t.codes[k.i[0]].wer, zeile=(id,i,n)=>`<button class="zeile" id="${id}">${ico(i)}<span>${esc(n)}</span></button>`;
-  $('#unten').innerHTML=`<div class="felder">${g?f('Restwert',t.rest!=null?eur.format(t.rest):'')+f('Ursprünglich',t.wert!=null&&t.wert!==t.rest?eur.format(t.wert):'')+f('PIN',t.pin):''}${f(ev?'Ort':'Ort / Gate',g?'':t.ort,'ganz')}${ev?t.bereich||t.reihe||t.platz?`<div class="drei ganz">${f('Bereich',t.bereich)+f('Reihe',t.reihe)+f('Platz',t.platz)}</div>`:'':f('Platz',t.platz)}${f('Wer kommt mit',(t.mit||[]).join(', '),'ganz')}${gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):''}${f('Notiz',t.notiz,'ganz txt')}${f(g?'Gutscheinnummer':'Buchungsnummer',t.nr,'ganz')}</div>
+  $('#unten').innerHTML=`<div class="felder">${f(ev?'Ort':'Ort / Gate',g?'':t.ort,'ganz')}${ev?t.bereich||t.reihe||t.platz?`<div class="drei ganz">${f('Bereich',t.bereich)+f('Reihe',t.reihe)+f('Platz',t.platz)}</div>`:'':f('Platz',t.platz)}${f(g?'Inhaber':'Wer kommt mit',(t.mit||[]).join(', '),'ganz')}${gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):''}${f('Notiz',t.notiz,'ganz txt')}${f(g?'Ausweisnummer':'Buchungsnummer',t.nr,'ganz')}</div>
     ${k&&!g?zeile('gib',I.qr,wer&&wer!==ich()?'Ticket an '+wer+' weitergeben':'Dieses Ticket weitergeben'):''}${t.datum&&!g?zeile('kal',I.kal,'In den Kalender'):''}
     ${(t.dateien||[]).map((d,i)=>`<button class="zeile" data-d="${i}">${ico(d.typ.startsWith('image/')?I.kamera:I.datei)}<span>${esc(d.name)}</span></button>`).join('')}`;
   $('#tat').innerHTML=`${frist?`<p class="foot" style="margin:-4px 0 14px">Original verfügbar bis ${frist.toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})}</p>`:''}
-    <div class="knoepfe">${g&&t.rest!=null&&!t.fertig?'<button class="btn" id="ein">Einlösen</button>':''}${darf(t)?`<button class="btn sec" id="fertig">${t.fertig?'Wieder aktiv':g?'Aufgebraucht':'Benutzt'}</button>`:''}</div>`;
+    <div class="knoepfe">${darf(t)?`<button class="btn sec" id="fertig">${t.fertig?'Wieder aktiv':g?'Nicht mehr gültig':'Benutzt'}</button>`:''}</div>`;
   if(!$('.felder').children.length) $('.felder').remove();
   document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>original(t.dateien[+b.dataset.d]));
   $('#gib')&&($('#gib').onclick=()=>weitergeben(t,k)); $('#kal')&&($('#kal').onclick=()=>kalender(t));
   $('#fertig')&&($('#fertig').onclick=()=>{setze({...t,fertig:!t.fertig});if(!t.fertig)zurueck();else zeichne()});
-  $('#ein')&&($('#ein').onclick=()=>einloesen(t));
 }
 /* Mitkommende scannen den QR-Code und sehen nur dieses eine Ticket */
 async function weitergeben(t,k){
@@ -379,16 +377,6 @@ function kalender(t){
   d.onclose=null; d.showModal(); $('#kNo').onclick=()=>d.close();
   $('#kI').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL(new Blob([kIcs(t,$('#kErin').value)],{type:'text/calendar'}));a.href=u;a.download=(dateiname(t.titel)||'Termin')+'.ics';a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4);d.close()};
 }
-function einloesen(t){
-  const d=$('#dlg');
-  d.innerHTML=`<h3>Einlösen</h3><p class="note">Restwert ${eur.format(t.rest)}</p><label for="bet">Betrag in €</label><input id="bet" inputmode="decimal" autocomplete="off"><p class="err" id="bErr"></p><div class="knoepfe"><button class="btn sec" id="bNo">Abbrechen</button><button class="btn" id="bOk">Abziehen</button></div>`;
-  d.onclose=null; d.showModal(); $('#bet').focus();
-  $('#bNo').onclick=()=>d.close();
-  const los=()=>{const b=zahl($('#bet').value);if(!(b>0)||b>t.rest+.001){$('#bErr').textContent='Bitte einen Betrag bis '+eur.format(t.rest)+' eingeben.';return}
-    const rest=Math.max(0,Math.round((t.rest-b)*100)/100);d.close();setze({...t,rest,fertig:rest===0});toast('Restwert '+eur.format(rest));zeichne()};
-  $('#bOk').onclick=los; $('#bet').onkeydown=e=>{if(e.key==='Enter')los()};
-}
-const zahl=s=>{s=String(s).replace(/[€\s]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');return s===''?null:/^\d+(\.\d+)?$/.test(s)?Math.round(+s*100)/100:NaN};
 
 /* Vollbild für Code und Original; Bildschirm bleibt an */
 let lock=null, wachSoll=false;
@@ -423,7 +411,7 @@ async function weiter(f){
 }
 
 /* ---------- Hinzufügen und Bearbeiten ---------- */
-const leer=()=>({neu:true,id:Krypto.id(),art:'',titel:'',datum:'',zeit:'',ort:'',bereich:'',reihe:'',platz:'',nr:'',pin:'',wert:null,rest:null,notiz:'',von:ICH,mit:FAMILIE.includes(ich())?[ich()]:[],codes:[],dateien:[],anh:[],raus:[]});
+const leer=()=>({neu:true,id:Krypto.id(),art:'',titel:'',datum:'',zeit:'',ort:'',bereich:'',reihe:'',platz:'',nr:'',notiz:'',von:ICH,mit:FAMILIE.includes(ich())?[ich()]:[],codes:[],dateien:[],anh:[],raus:[]});
 /* Erst alle Scans, Fotos und Dateien sammeln; das Formular öffnet sich nach dem letzten */
 let stapel=[], bilder=[];
 function neu(){stapel=[];sammeln()}
@@ -437,7 +425,7 @@ function sammeln(err=''){
   $('#w0').onclick=()=>{stapel=[];d.close()}; $('#w1').onclick=()=>$('#pick').click(); $('#w2').onclick=()=>$('#cam').click();
   d.querySelectorAll('[data-sx]').forEach(b=>b.onclick=()=>{stapel.splice(+b.dataset.sx,1);sammeln()});
   if(n) $('#wOk').onclick=()=>{const f=stapel;stapel=[];d.close();hinein(f)};
-  else $('#w3').onclick=()=>{d.close();entwurf={...leer(),art:'event'};location.hash='form'};
+  else $('#w3').onclick=()=>{d.close();entwurf={...leer(),art:filter==='ausweis'?'ausweis':'event'};location.hash='form'};
 }
 function dazu(files,foto){
   if(!files.length) return;
@@ -448,7 +436,7 @@ function dazu(files,foto){
 async function hinein(files){
   if(!files.length) return;
   // im offenen Formular ergänzen, sonst neuer Eintrag
-  const d=entwurf||leer(), form=location.hash==='#form'&&entwurf; if(form) uebernimm();
+  const d=entwurf||leer(), form=location.hash==='#form'&&entwurf; if(form) uebernimm(); else if(filter==='ausweis') d.art='ausweis'; // in der Rubrik Ausweise hinzugefügt
   toast('Lese '+(files.length>1?files.length+' Dateien':'Datei')+' …'); clearTimeout(tt);
   try{
     const vor=d.codes.length, a=await Import.dateien(files,d,s=>{toast(s);clearTimeout(tt)});
@@ -460,8 +448,7 @@ async function hinein(files){
 for(const id of ['pick','cam']) $('#'+id).onchange=e=>{const f=[...e.target.files];e.target.value='';dazu(f,id==='cam')};
 function uebernimm(){
   const e=entwurf, v=id=>$('#'+id)?.value.trim()??'';
-  for(const k of ['titel','datum','zeit','ort','bereich','reihe','platz','nr','pin','notiz']) if($('#'+k)) e[k]=v(k);
-  if($('#wert')){e.wertTxt=v('wert');e.restTxt=v('rest')}
+  for(const k of ['titel','datum','zeit','ort','bereich','reihe','platz','nr','notiz']) if($('#'+k)) e[k]=v(k);
   document.querySelectorAll('[data-l]').forEach(x=>x.dataset.l.split(',').forEach(i=>e.codes[i].l=x.value.trim()));
   document.querySelectorAll('[data-w]').forEach(x=>x.dataset.w.split(',').forEach(i=>e.codes[i].wer=x.value));
   if($('#kalJa')) e.kal=$('#kalJa').checked;
@@ -477,30 +464,29 @@ function verteile(e){
 }
 function mitHtml(e){
   const n=gruppen(e.codes).length, m=e.mit||[], gast=m.filter(p=>!FAMILIE.includes(p));
-  return `<label>Wer kommt mit?</label><div class="arten event" role="group" aria-label="Familie">${FAMILIE.map(p=>`<button type="button" data-p="${p}" class="${m.includes(p)?'on':''}" aria-pressed="${m.includes(p)}">${p}</button>`).join('')}</div>
+  const g=e.art==='ausweis'; return `<label>${g?'Wem gehört der Ausweis?':'Wer kommt mit?'}</label><div class="arten event" role="group" aria-label="Familie">${FAMILIE.map(p=>`<button type="button" data-p="${p}" class="${m.includes(p)?'on':''}" aria-pressed="${m.includes(p)}">${p}</button>`).join('')}</div>
     ${gast.length?`<div class="arten event" style="margin-top:6px">${gast.map(p=>`<button type="button" data-p="${esc(p)}" class="on gast" aria-label="${esc(p)} entfernen">${esc(p)} ✕</button>`).join('')}</div>`:''}
-    <div class="gastneu"><input id="gast" placeholder="Freunde und Bekannte" aria-label="Name von Freunden oder Bekannten" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button type="button" class="btn sec" id="gastOk">Dazu</button></div>
-    ${n&&m.length&&n!==m.length?`<p class="note" style="margin:8px 0 0">${n} ${n===1?'Ticket':'Tickets'}, ${m.length} ${m.length===1?'Person':'Personen'}</p>`:''}`;
+    <div class="gastneu"><input id="gast" placeholder="${g?'Andere Person':'Freunde und Bekannte'}" aria-label="${g?'Name einer anderen Person':'Name von Freunden oder Bekannten'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button type="button" class="btn sec" id="gastOk">Dazu</button></div>
+    ${!g&&n&&m.length&&n!==m.length?`<p class="note" style="margin:8px 0 0">${n} ${n===1?'Ticket':'Tickets'}, ${m.length} ${m.length===1?'Person':'Personen'}</p>`:''}`;
 }
 function sichtHtml(e){
   if(!e.neu&&von(e)!==ICH) return `<p class="note" style="margin:14px 0 0">Angelegt von ${esc(von(e))}, sichtbar für: ${esc(sieht(e).join(', '))}</p>`;
-  const T=e.sicht==='teilnehmer', wer=sieht(e).filter(n=>n!==ICH);
-  return `<label>Wer sieht die Tickets?</label><div class="arten event" role="group" aria-label="Wer sieht die Tickets?">${[['','Ich'],['teilnehmer','Teilnehmer']].map(([k,n])=>`<button type="button" data-si="${k}" class="${T===!!k?'on':''}" aria-pressed="${T===!!k}">${n}</button>`).join('')}</div>
+  const g=e.art==='ausweis', frage=g?'Wer sieht den Ausweis?':'Wer sieht die Tickets?', T=e.sicht==='teilnehmer', wer=sieht(e).filter(n=>n!==ICH);
+  return `<label>${frage}</label><div class="arten event" role="group" aria-label="${frage}">${[['','Ich'],['teilnehmer',g?'Inhaber':'Teilnehmer']].map(([k,n])=>`<button type="button" data-si="${k}" class="${T===!!k?'on':''}" aria-pressed="${T===!!k}">${n}</button>`).join('')}</div>
     ${T?`<p class="note" id="siNote" style="margin:8px 0 0">${wer.length?'Sichtbar für '+esc([ICH,...wer].join(', '))+'.':'Noch niemand aus der Familie ausgewählt, bis dahin nur für '+ICH+' sichtbar.'}</p>`:''}`;
 }
-const betrag=n=>n==null?'':n.toLocaleString('de-DE',{minimumFractionDigits:2,useGrouping:false});
 function formular(){
-  const e=entwurf, g=e.art==='gutschein', inp=(id,l,x='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(e[id])}" autocomplete="off" ${x}></div>`;
+  const e=entwurf, g=e.art==='ausweis', inp=(id,l,x='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(e[id])}" autocomplete="off" ${x}></div>`;
   $('#main').innerHTML=`<div class="eng"><form class="card ${e.art}" id="f"${kStil(e)} novalidate>
     <div class="arten" role="group" aria-label="Art">${Object.entries(ART).map(([k,n])=>`<button type="button" data-a="${k}" class="${k} ${k===e.art?'on':''}" aria-pressed="${k===e.art}">${n}</button>`).join('')}</div>
-    ${inp('titel',g?'Geschäft oder Bezeichnung':'Titel')}
-    <div class="zwei">${inp('datum',g?'Gültig bis':'Datum','type="date"')}${g?inp('pin','PIN','inputmode="numeric"'):inp('zeit','Uhrzeit','type="time"')}</div>
-    ${g?`<div class="zwei"><div><label for="wert">Wert in €</label><input id="wert" inputmode="decimal" autocomplete="off" value="${esc(e.wertTxt??betrag(e.wert))}"></div><div><label for="rest">Restwert in €</label><input id="rest" inputmode="decimal" autocomplete="off" value="${esc(e.restTxt??betrag(e.rest))}"></div></div>`:inp('ort',e.art==='event'?'Ort':'Ort / Gate')}
-    ${g?inp('nr','Gutscheinnummer'):e.art==='event'?`<div class="drei">${inp('bereich','Bereich')}${inp('reihe','Reihe')}${inp('platz','Platz')}</div>`:inp('platz','Platz')}
+    ${inp('titel',g?'Bezeichnung':'Titel')}
+    ${g?inp('nr','Ausweisnummer')+inp('datum','Gültig bis','type="date"'):`<div class="zwei">${inp('datum','Datum','type="date"')}${inp('zeit','Uhrzeit','type="time"')}</div>`}
+    ${g?'':inp('ort',e.art==='event'?'Ort':'Ort / Gate')}
+    ${g?'':e.art==='event'?`<div class="drei">${inp('bereich','Bereich')}${inp('reihe','Reihe')}${inp('platz','Platz')}</div>`:inp('platz','Platz')}
     <button type="button" class="farbknopf" id="tFarbe"><span class="punkt"></span><span>Farbe</span><span class="note">${e.farbe?'eigene':'wie die App'}</span></button>
     <label for="notiz">Notiz</label><textarea id="notiz" rows="3">${esc(e.notiz)}</textarea>
     ${g?'':inp('nr','Buchungsnummer')}
-    ${!g&&eltern()?mitHtml(e)+sichtHtml(e):''}
+    ${eltern()?mitHtml(e)+sichtHtml(e):''}
     <label>${g?'Codes':'Tickets'}</label>${gruppen(e.codes).map((G,x)=>`<div class="karte">${G.map((i,j)=>{const c=e.codes[i];return `<div class="fc"><div class="bild"><img data-c="${i}" alt=""></div>${j?`<span class="note" style="flex:1;margin:0">Barcode dazu</span>`:`<div style="flex:1"><input data-l="${G}" value="${esc(c.l)}" placeholder="${g?'Bezeichnung':'Platz'}" aria-label="Platz oder Bezeichnung für Ticket ${x+1}" autocomplete="off">${!g&&e.mit?.length?`<select data-w="${G}" aria-label="Person für Ticket ${x+1}"><option value="">Für wen?</option>${e.mit.map(p=>`<option ${p===c.wer?'selected':''}>${esc(p)}</option>`).join('')}</select>`:''}</div>`}<button type="button" class="ib" style="background:none;color:var(--mute)" data-cx="${i}" aria-label="Code entfernen">${ico(I.weg,22)}</button></div>`}).join('')}</div>`).join('')}
     <button type="button" class="btn sec" id="cneu" style="width:100%">Code eintippen</button>
     <label>Originale</label>${[...e.dateien.map((d,i)=>['d'+i,d.name]),...e.anh.map((d,i)=>['a'+i,d.name])].map(([k,n])=>`<div class="fc"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(n)}</span><button type="button" class="ib" style="background:none;color:var(--mute)" data-dx="${k}" aria-label="Datei entfernen">${ico(I.weg,22)}</button></div>`).join('')}
@@ -537,23 +523,17 @@ async function speichern(){
   if($('#gast')?.value.trim()) $('#gastOk').click();
   uebernimm(); const e=entwurf, err=s=>$('#fErr').textContent=s;
   if(!e.titel) {err('Bitte einen Titel eingeben.');$('#titel').focus();return}
-  if(e.art==='gutschein'){
-    const w=zahl(e.wertTxt??betrag(e.wert)), r=zahl(e.restTxt??betrag(e.rest));
-    if(Number.isNaN(w)||Number.isNaN(r)){err('Bitte beim Wert nur einen Betrag eingeben, zum Beispiel 25,00.');return}
-    e.wert=w; e.rest=r??w; e.zeit=e.ort=e.bereich=e.reihe=e.platz='';e.mit=[];e.sicht='';for(const c of e.codes)delete c.wer;
-  }else{
-    e.wert=e.rest=null;e.pin='';
-    if(e.art!=='event'){e.platz=[e.bereich,e.reihe&&'Reihe '+e.reihe,e.platz].filter(Boolean).join(', ');e.bereich=e.reihe=''}
-  }
+  if(e.art==='ausweis'){e.zeit=e.ort=e.bereich=e.reihe=e.platz='';for(const c of e.codes)delete c.wer}
+  else if(e.art!=='event'){e.platz=[e.bereich,e.reihe&&'Reihe '+e.reihe,e.platz].filter(Boolean).join(', ');e.bereich=e.reihe=''}
   const b=$('#f button[type=submit]'); b.disabled=true;
   try{
     e.von=von(e); if(!sieht(e).some(n=>n!==e.von)) e.sicht='';
     for(const a of [...e.anh]){await put('f:'+a.id,await Krypto.zu(key,'dateien/'+a.id+'.enc',a.bytes));up.push(a.id);e.dateien.push({id:a.id,name:a.name,typ:a.typ,gr:a.bytes.length});e.anh=e.anh.filter(x=>x!==a)}
     for(const id of e.raus){weg.push(id);up=up.filter(x=>x!==id);await del('f:'+id)}
-    const {neu:n,anh,raus,wertTxt,restTxt,kal,...t}=e;
+    const {neu:n,anh,raus,kal,...t}=e;
     entwurf=null; setze(t); navigator.storage?.persist?.().catch(()=>{});
     if(n){ersetze('#t-'+t.id);zeichne()}else zurueck();
-    if(kal&&t.art!=='gutschein'){if(t.datum)kalender(t);else toast('Ohne Datum kein Kalendereintrag.')}
+    if(kal&&t.art!=='ausweis'){if(t.datum)kalender(t);else toast('Ohne Datum kein Kalendereintrag.')}
   }catch(x){b.disabled=false;err('Speichern auf dem Gerät ging nicht: '+x.message)}
 }
 

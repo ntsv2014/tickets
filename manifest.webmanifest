@@ -2,7 +2,7 @@
   "id": "/tickets/",
   "name": "Tickets",
   "short_name": "Tickets",
-  "description": "Tickets und Gutscheine, verschlüsselt abgelegt",
+  "description": "Tickets und Ausweise, verschlüsselt abgelegt",
   "lang": "de",
   "start_url": "./",
   "scope": "./",

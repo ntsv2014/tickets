@@ -58,10 +58,10 @@ const Felder=(()=>{
     return o;
   }
   const sitzText=o=>[o.bereich,...['reihe','wagen','platz'].map(k=>o[k]&&NAME[k]+' '+o[k])].filter(Boolean).join(', ');
-  const KEIN_TITEL=/ticket|boarding|bordkarte|bestell|rechnung|www\.|https?:|@|€|\buhr\b|^datum|seite \d|google|wallet|einlass|eintrittskarte|print|herzlich|vielen dank|gültig|buchung|auftrag|gutscheincode|\bpin\b|preis|reihe|platz|scannen|strichcode|barcode|fahrkarte|reiseplan/i;
+  const KEIN_TITEL=/ticket|boarding|bordkarte|bestell|rechnung|www\.|https?:|@|€|\buhr\b|^datum|seite \d|google|wallet|einlass|eintrittskarte|print|herzlich|vielen dank|gültig|buchung|auftrag|preis|reihe|platz|scannen|strichcode|barcode|fahrkarte|reiseplan/i;
   const saeubern=s=>s.replace(/[|_~»«"“”„©®*]+/g,' ').replace(/\s+/g,' ').replace(/^[\s\-–.,:]+|[\s\-–.,:]+$/g,'').trim();
-  function titel(z,g){
-    const k=z.map(a=>({...a,s:saeubern(g?a.s.replace(/\b(geschenk)?gutschein\w*|geschenkkarte|voucher|\büber\b/gi,' '):a.s)}))
+  function titel(z){
+    const k=z.map(a=>({...a,s:saeubern(a.s)}))
       .filter(a=>/\p{L}{3}/u.test(a.s)&&a.s.length>=3&&a.s.length<=70&&!KEIN_TITEL.test(a.s)&&!daten(a.s).length&&(a.s.match(/[\p{L}\s]/gu)||[]).length>a.s.length*.6);
     if(!k.length) return '';
     const max=k.reduce((a,b)=>b.h>a.h*1.04?b:a), i=k.indexOf(max); let s=max.s;
@@ -69,17 +69,17 @@ const Felder=(()=>{
     return s;
   }
   const ORTE=/(halle|theater|arena|stadion|philharmonie|museum|oper|kino|kinos|club|saal|kirche|schauspielhaus|bühne|planetarium|zentrum|center|forum|schloss|palast|palais|park|zoo|haus)\b/i;
-  const geld=s=>{const m=s.match(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,5})(?:,(\d\d|-))?(?:\.(\d\d))?\s?(?:€|EUR\b|Euro\b)/i)||s.match(/(?:€|\bEUR)\s?(\d{1,5})(?:[.,](\d\d))?()(?!\d)/i);return m?+m[1].replace(/\./g,'')+(+(m[2]&&m[2]!=='-'?m[2]:m[3]||0))/100:null};
 
+  // nur im Kopf der Karte gesucht: „Bitte Ausweis mitbringen“ steht auch auf vielen Tickets
+  const AUSWEIS=/^[^\p{L}\n]*(?:\p{L}+[ -])?(personalausweis|reisepass|führerschein|gesundheitskarte|(?:mitglieds|bibliotheks|leser|schüler|studenten|studierenden|dienst|kunden|vereins|club|spieler|jugend|presse|schwerbehinderten|sport)(?:ausweis|karte))[^\p{L}\n]*$/imu;
   function fuelle(seiten,d){
     const z=seiten.flat(), txt=z.map(a=>a.s).join('\n'), l=txt.toLowerCase();
     const setze=(k,v)=>{if(v&&!d[k])d[k]=v};
-    if(!d.art) d.art=/boarding ?pass|bordkarte|flugnummer|flight|abflug|\bgate\b/.test(l)?'flug':/fahrkarte|deutsche bahn|\bice ?\d|\bhbf\b|zugbindung|flixtrain|sparpreis/.test(l)?'bahn':/gutschein|geschenkkarte|voucher|gift ?card/.test(l)?'gutschein':'event';
-    const ds=daten(txt), g=d.art==='gutschein';
+    if(!d.art) d.art=/boarding ?pass|bordkarte|flugnummer|flight|abflug|\bgate\b/.test(l)?'flug':/fahrkarte|deutsche bahn|\bice ?\d|\bhbf\b|zugbindung|flixtrain|sparpreis/.test(l)?'bahn':AUSWEIS.test(z.slice(0,6).map(a=>a.s).join('\n'))?'ausweis':'event';
+    const ds=daten(txt), g=d.art==='ausweis';
     if(g){
-      const e=ds.filter(x=>x.d>=heute()), b=e.find(x=>/gültig|einlösbar|bis|valid|expir|ablauf/i.test(x.vor)); setze('datum',b?.d);
-      if(d.wert==null){const k=z.filter(a=>/wert|über|betrag|guthaben/i.test(a.s)).map(a=>geld(a.s)).find(x=>x)??geld(feld(z,'(?:gutschein)?wert|betrag|guthaben',/\d/))??geld(txt); if(k) d.wert=d.rest=k}
-      setze('pin',(txt.match(/\bPIN\b[^\d\n]{0,14}(\d{3,10})\b/i)||[])[1]||(feld(z,'PIN(?:-Code)?',/^\d{3,10}$/)));
+      setze('titel',(txt.match(AUSWEIS)||[])[0]?.replace(/[^\p{L} -]+/gu,'').trim().toLowerCase().replace(/(^|[ -])\p{L}/gu,x=>x.toUpperCase()));
+      setze('datum',ds.filter(x=>x.d>=heute()).find(x=>/gültig|bis|valid|expir|ablauf/i.test(x.vor))?.d||daten(feld(z,'gültig(?: bis)?|valid(?: until)?|ablaufdatum|date of expiry',/\d{4}/))[0]?.d);
     }else{
       const k=ds.filter(x=>x.d>=heute()&&!NEBEN.test(x.zeile)), t=k.find(x=>x.z)||k.find(x=>x.j)||k[0]||ds.find(x=>x.z&&!NEBEN.test(x.zeile));
       setze('datum',t?.d);
@@ -101,12 +101,12 @@ const Felder=(()=>{
       const p=txt.match(/^(?:.*?:\s*)?(\p{Lu}[\p{L}.()\/ -]{2,30}?)\s*(?:→|➔|>|–|—| - | nach )\s*(\p{Lu}[\p{L}.()\/ ]{2,30}?)\s*(?:,|\(|\d|$)/mu), von=feld(z,'von',/^\p{Lu}/u), nach=feld(z,'nach',/^\p{Lu}/u);
       d.titel=von&&nach?von+' → '+nach:p?p[1].trim()+' → '+p[2].trim():'';
     }
-    if(!d.titel) d.titel=titel(seiten.find(s=>s.length)||[],g);
+    if(!d.titel) d.titel=titel(seiten.find(s=>s.length)||[]);
     if(!g){
       if(d.art==='flug') setze('ort',(feld(z,'gate',/^[A-Z]?\d{1,3}[A-Z]?$/)||'').replace(/^/,'Gate ').replace(/^Gate $/,''));
       else if(d.art!=='bahn') setze('ort',saeubern(feld(z,'(?:veranstaltungs|spiel)?ort|venue|location|spielst[äa]tte|veranstaltungsst[äa]tte|adresse',/\p{L}{3}/u)||z.find(a=>ORTE.test(a.s)&&a.s.length<=60&&!KEIN_TITEL.test(a.s)&&!daten(a.s).length&&!d.titel.includes(saeubern(a.s)))?.s||''));
     }
-    const NR=(g?'gutschein(?:nummer|code|[- ]?nr\\.?)|karten(?:nummer|nr\\.?)|code|':'')+'buchungs(?:nummer|code|nr\\.?)|auftrags(?:nummer|nr\\.?)|bestell(?:nummer|nr\\.?)|reservierungs(?:nummer|code)|ticket(?:nummer|[- ]?nr\\.?|[- ]?id)|booking (?:reference|code|number)|order (?:number|id)|pnr';
+    const NR=(g?'(?:ausweis|mitglieds?|karten|kunden|leser|versicherten)[- ]?(?:nummer|nr\\.?)|':'')+'buchungs(?:nummer|code|nr\\.?)|auftrags(?:nummer|nr\\.?)|bestell(?:nummer|nr\\.?)|reservierungs(?:nummer|code)|ticket(?:nummer|[- ]?nr\\.?|[- ]?id)|booking (?:reference|code|number)|order (?:number|id)|pnr';
     const nm=txt.match(new RegExp('(?:'+NR+')\\s*[:#.]?[ \\t]*([A-Z0-9][A-Z0-9 -]{3,28}[A-Z0-9])(?![\\p{L}\\d])','iu')), ok=s=>/\d/.test(s)||/^[A-Z]{6}$/.test(s);
     if(nm&&ok(nm[1])&&!/[a-z]{3}/.test(nm[1])) setze('nr',nm[1].trim()); else setze('nr',feld(z,NR,/^(?=.*\d|[A-Z]{6}$)[A-Z0-9][A-Z0-9 -]{3,28}$/));
   }

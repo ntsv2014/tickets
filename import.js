@@ -157,10 +157,10 @@ const Import=(()=>{
     const T=x=>x==null?'':String(tr[x]??x).replace(/<[^>]+>/g,'').trim();
     const art=['boardingPass','eventTicket','coupon','storeCard','generic'].find(k=>j[k]), g=j[art]||{}, prim=g.primaryFields||[];
     const F=[...(g.headerFields||[]),...prim,...(g.secondaryFields||[]),...(g.auxiliaryFields||[])].map(f=>({k:(f.key||'').toLowerCase(),l:T(f.label),v:wert(f,T)})).filter(f=>f.v);
-    if(!d.art) d.art=art==='boardingPass'?(g.transitType==='PKTransitTypeAir'?'flug':g.transitType==='PKTransitTypeTrain'?'bahn':'sonst'):art==='eventTicket'?'event':art==='coupon'||art==='storeCard'?'gutschein':'sonst';
+    if(!d.art) d.art=art==='boardingPass'?(g.transitType==='PKTransitTypeAir'?'flug':g.transitType==='PKTransitTypeTrain'?'bahn':'sonst'):art==='eventTicket'?'event':art==='storeCard'?'ausweis':'sonst';
     if(!d.titel) d.titel=art==='boardingPass'&&prim.length>1?prim.slice(0,2).map(f=>wert(f,T)).join(' → '):art==='eventTicket'&&prim[0]?wert(prim[0],T):[T(j.logoText)||T(j.organizationName),art==='coupon'?wert(prim[0]||{},T):''].filter(Boolean).join(' · ')||T(j.description);
-    const rd=j.relevantDate||j.relevantDates?.[0]?.date||j.relevantDates?.[0]?.startDate, dt=d.art==='gutschein'?j.expirationDate:rd;
-    if(dt&&!d.datum){const x=new Date(dt);if(!isNaN(x)){d.datum=x.toLocaleDateString('sv-SE');if(d.art!=='gutschein')d.zeit=x.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}}
+    const rd=j.relevantDate||j.relevantDates?.[0]?.date||j.relevantDates?.[0]?.startDate, dt=d.art==='ausweis'?j.expirationDate:rd;
+    if(dt&&!d.datum){const x=new Date(dt);if(!isNaN(x)){d.datum=x.toLocaleDateString('sv-SE');if(d.art!=='ausweis')d.zeit=x.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}}
     const find=re=>F.find(f=>re.test(f.k)||re.test(f.l))?.v;
     {const s=find(/seat|sitz|platz/i)||'';
       if(d.art==='event'){const o=Felder.sitz([{s,x:0,y:0,h:9}]);d.bereich||=find(/section|block|bereich|sektor/i)||o.bereich||'';d.reihe||=find(/\brow\b|^row|reihe/i)||o.reihe||'';d.platz||=o.platz||(/^.*,\s*(\w+)$/.exec(s)?.[1])||s}
