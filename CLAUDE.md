@@ -14,3 +14,6 @@
 - Fassung 1 von `tresor.json` hatte ein Passwort, `umstellen()` übernimmt denselben Schlüssel. `d.k` und `{geteilt:true}` sind Reste aus v7/v8, nur noch lesen.
 - Sichtbarkeit (`t.sicht`, `t.von`, `meins()`) ist nur Übersicht in der Anzeige, kein Schutz: leer = nur wer den Eintrag angelegt hat, `teilnehmer` = auch Mitkommende. Ändern dürfen Eltern und wer es angelegt hat (`darf()`).
 - Kalender nur als ICS-Datei, kein Google Kalender (Ingos Vorgabe).
+- Abgleich: `ladeListe()` schreibt nie, wenn sich `index.enc` nicht öffnen lässt. Meldung mit Kennbuchstabe: A = Übertragung beschädigt (Git-Prüfsumme), B = falscher Schlüssel auf dem Gerät, C = Liste passt nicht zum Familienschlüssel. Kommt das Gerät an den richtigen Schlüssel, verpackt `wechsle()` seine Einträge und Dateien neu; der alte Schlüssel bleibt in IndexedDB unter `alt`.
+- Farben: `farbe.js` rechnet, Karten folgen der App-Farbe (`--karte`), `t.farbe` ist die eigene Farbe eines Tickets. Weitergabe-Links tragen die Farbe als letztes, optionales Feld.
+- Balken über den Android-Tasten: Chrome nimmt `theme_color` aus dem Manifest. `leiste()` legt ein Manifest mit der gewählten Farbe in den Cache `tickets-manifest`, `sw.js` liefert es aus. Chrome liest es nur etwa einmal am Tag neu. School Desk macht es genauso.

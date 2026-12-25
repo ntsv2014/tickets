@@ -1,4 +1,4 @@
-:root{color-scheme:light dark;--bg:#f5f1f8;--card:#fff;--fg:#21172a;--mute:#6b5f75;--line:#e4dbea;--hdr:#3d2352;--tab:#3d2352;--acc:#6d3a96;--on:#fff;--soft:#ede4f3;--err:#b42318}
+:root{color-scheme:light dark;--bg:#f5f1f8;--card:#fff;--fg:#21172a;--mute:#6b5f75;--line:#e4dbea;--hdr:#3d2352;--tab:#3d2352;--acc:#6d3a96;--on:#fff;--soft:#ede4f3;--err:#b42318;--karte:#6d3a96}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#140f18;--card:#211a27;--fg:#efe8f4;--mute:#a99bb4;--line:#382d41;--hdr:#28173a;--acc:#cda6ec;--on:#24132f;--soft:#30253a;--err:#ff9b8f}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#140f18;--card:#211a27;--fg:#efe8f4;--mute:#a99bb4;--line:#382d41;--hdr:#28173a;--acc:#cda6ec;--on:#24132f;--soft:#30253a;--err:#ff9b8f}
 :root[data-theme=light]{color-scheme:light}
@@ -31,7 +31,7 @@ h2:first-child{margin-top:2px}
 .t span{display:block;font-size:14px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .t .r{text-align:right;font-size:14px;font-weight:650;color:var(--fg);font-variant-numeric:tabular-nums}
 .t.alt{opacity:.62}
-.event{--c:#7c3aad}.flug{--c:#0f6ea8}.bahn{--c:#b3261e}.gutschein{--c:#a85b00}.sonst{--c:#5b6472}
+:root{--c:var(--karte)}
 .card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:14px}
 .note{font-size:14px;color:var(--mute);margin:0 0 10px}
 .err{color:var(--err);font-size:14px;margin:10px 0 0}
@@ -115,3 +115,6 @@ dialog .knoepfe{margin-top:16px}
 .foot{text-align:center;font-size:13px;color:var(--mute);margin:18px 0}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
 .einmal{font:600 22px/1.4 ui-monospace,Menlo,Consolas,monospace;text-align:center;margin:14px 0;user-select:all}
+.mitte{justify-content:center}
+.farbknopf{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;margin-top:14px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--fg);text-align:left}.farbknopf .note{margin:0 0 0 auto}.punkt{width:24px;height:24px;border-radius:50%;background:var(--c)}
+dialog .pass{margin:0 0 4px}

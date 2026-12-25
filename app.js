@@ -40,19 +40,29 @@ if(!cfg&&shopKey()){cfg={owner:'ntsv2014',repo:'tickets-daten',token:shopKey()};
 let key=null, tresor=null, items=[], up=[], weg=[], roh=null, neuerRoh=null, filter='alle', entwurf=null, geteilt=[], fehler='', laeuft=false, nochmal=false, phase='start', gezeigt='';
 
 /* App-Farbe über den Farbkreis (wie in School Desk): „hs:<Farbton>,<Kräftigkeit 0–100>“, leer = Violett.
-   Die Farben der Ticketarten bleiben, damit man sie weiter unterscheidet. */
-const FARBE='tickets.farbe', hs=()=>(/^hs:(\d{1,3}),(\d{1,3})$/.exec(localStorage.getItem(FARBE)||'')||[]).slice(1).map(Number);
-function rgb(h,s,l){s/=100;l/=100;const f=n=>{const k=(n+h/30)%12;return l-s*Math.min(l,1-l)*Math.max(-1,Math.min(k-3,9-k,1))};return [f(0),f(8),f(4)]}
-const hell=c=>c.map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+   Ticket-Karten folgen ihr, außer ein Ticket hat eine eigene Farbe (t.farbe, gleiche Schreibweise). Die Art zeigt das Symbol. */
+const FARBE='tickets.farbe', hs=(w=localStorage.getItem(FARBE))=>(/^hs:(\d{1,3}),(\d{1,3})$/.exec(w||'')||[]).slice(1).map(Number);
+const {rgb,dunkelheit}=Farbe;
+const kartenFarbe=w=>{const [h,k]=hs(w);return h==null?'':Farbe.karte(h,k)}, kStil=t=>{const f=kartenFarbe(t.farbe||'');return f?` style="--c:${f}"`:''};
+/* Balken über dem Homebutton: Chrome nimmt dafür die theme_color aus dem Manifest, das es bei der Installation speichert und
+   etwa einmal am Tag erneut liest. Deshalb liegt ein Manifest mit der gewählten Farbe im Cache, der Service Worker liefert es aus. */
+let lt=0;
+function leiste(){clearTimeout(lt);lt=setTimeout(async()=>{try{
+  if(!('caches' in window)) return;
+  const [h,k]=hs(), dunkel=localStorage.getItem(THEME)==='dark', L=h==null?0:dunkel?14:Math.min(dunkelheit(h,k),24), S=(dunkel?60:70)*(k||0)/100;
+  const farbe=h==null?(dunkel?'#28173a':'#3d2352'):'#'+rgb(h,S,L).map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('');
+  const m=await (await fetch('manifest.webmanifest?original')).json(), c=await caches.open('tickets-manifest'), da=await c.match('manifest.webmanifest');
+  const neu=JSON.stringify({...m,theme_color:farbe}); if(da&&await da.text()===neu) return;
+  await c.put('manifest.webmanifest',new Response(neu,{headers:{'content-type':'application/manifest+json'}}));
+}catch{}},800)}
 function faerbe(){
+  leiste();
   let el=$('#farbe'); if(!el){el=document.createElement('style');el.id='farbe';document.head.append(el)}
   const [h,k]=hs(); if(h==null){el.textContent='';return}
   const c=(s,l)=>`hsl(${h} ${Math.round(s*k/100)}% ${l}%)`;
-  // weiße Schrift bleibt lesbar: Gelb und Grün werden dafür dunkler
-  let a=34; while(1.05/(hell(rgb(h,75*k/100,a))+.05)<5) a--;
-  const v=o=>Object.entries(o).map(([n,w])=>`--${n}:${w}`).join(';'), hd=Math.min(a,24),
-    H=v({bg:c(30,96),line:c(22,89),soft:c(35,92),mute:c(9,39),hdr:c(70,hd),tab:c(70,hd),acc:c(75,a)}),
-    D=v({bg:c(20,8),card:c(16,13),line:c(16,22),soft:c(18,18),mute:c(14,66),hdr:c(60,14),tab:c(70,hd),acc:c(70,78),on:c(60,12)});
+  const a=dunkelheit(h,k), v=o=>Object.entries(o).map(([n,w])=>`--${n}:${w}`).join(';'), hd=Math.min(a,24),
+    H=v({bg:c(30,96),line:c(22,89),soft:c(35,92),mute:c(9,39),hdr:c(70,hd),tab:c(70,hd),acc:c(75,a),karte:c(75,a)}),
+    D=v({bg:c(20,8),card:c(16,13),line:c(16,22),soft:c(18,18),mute:c(14,66),hdr:c(60,14),tab:c(70,hd),acc:c(70,78),on:c(60,12),karte:c(75,a)});
   el.textContent=`:root{${H}}@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${D}}}:root[data-theme=dark]{${D}}`;
 }
 const thema=t=>{faerbe();if(t==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t;
@@ -131,22 +141,52 @@ async function verbinden(){
   d.innerHTML=`<h3>Weiteres Gerät verbinden</h3><img class="gibqr" alt="QR-Code mit dem Familienschlüssel" src="${bild}"><p class="note">Auf dem anderen Gerät scannen. Dort muss die Einkaufsliste im selben Browser eingerichtet sein. Der Code enthält den Schlüssel zu allen Tickets, bitte nur in der Familie verwenden.</p><div class="knoepfe"><button class="btn sec" id="gNo">Schließen</button><button class="btn" id="gLink">Link kopieren</button></div>`;
   d.onclose=null; d.showModal(); $('#gNo').onclick=()=>d.close(); $('#gLink').onclick=()=>navigator.clipboard.writeText(u).then(()=>toast('Link kopiert'),()=>toast('Kopieren ging nicht.'));
 }
+// Liest die Liste aus dem Repository. Passt etwas nicht, wird nie geschrieben, sondern erst die Ursache gesucht:
+// Übertragung beschädigt (nochmal laden), Schlüssel im Speicher verdorben (aus „roh“ neu), Gerät mit falschem Schlüssel (richtigen holen)
+const auf1=async(k,b)=>{try{return {o:await Krypto.aufJson(k,INDEX,b)}}catch(e){return {e}}};
+async function heil(b,sha){ // Git-Prüfsumme des Inhalts
+  const kopf=new TextEncoder().encode(`blob ${b.length}\0`), x=new Uint8Array(kopf.length+b.length); x.set(kopf); x.set(b,kopf.length);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-1',x))].map(v=>v.toString(16).padStart(2,'0')).join('')===sha;
+}
+async function ladeListe(){
+  let r=await lade(INDEX); if(!r) return {fern:[]};
+  let x=await auf1(key,r.bytes); if(x.o) return {fern:x.o,sha:r.sha};
+  r=await lade(INDEX); if(!r) return {fern:[]};
+  x=await auf1(key,r.bytes); if(x.o) return {fern:x.o,sha:r.sha};
+  const nein=(t,c)=>new Error(`${t} Auf diesem Gerät und im Repository bleibt alles, wie es ist. (${c}, ${x.e?.name||'?'}, ${r.bytes.length} Byte)`);
+  if(!await heil(r.bytes,r.sha)) throw nein('Die Liste kam unvollständig von GitHub an.','A');
+  const t=(await holeTresor())?.t, gut=roh&&t?.v===2&&await passt(roh,t), raw=gut?roh:t?.v!==2?null:neuerRoh&&await passt(neuerRoh,t)?neuerRoh:await ausKalender(t);
+  if(!raw) throw nein(t?.v===2?'Dieses Gerät hat einen anderen Familienschlüssel als das Repository. Bitte einmal den QR-Code eines anderen Geräts scannen (dort ⓘ → „Weiteres Gerät verbinden“).':'Die Liste im Repository lässt sich nicht öffnen.','B');
+  const y=await auf1(await Krypto.schluessel(raw),r.bytes); if(!y.o) throw nein('Die Liste im Repository lässt sich mit dem Familienschlüssel nicht öffnen.','C');
+  await wechsle(raw,t); return {fern:y.o,sha:r.sha};
+}
+// Richtigen Schlüssel übernehmen: Einträge und Dateien dieses Geräts neu verpacken, der alte Schlüssel bleibt unter „alt“ liegen
+async function wechsle(raw,t){
+  const alt=key, k=await Krypto.schluessel(raw), neu=[];
+  for(const n of await kv('readonly',s=>s.getAllKeys())) if(String(n).startsWith('f:')){
+    const pfad='dateien/'+n.slice(2)+'.enc', b=await get(n);
+    try{neu.push([n,await Krypto.zu(k,pfad,await Krypto.auf(alt,pfad,b))])}catch{} // schon mit dem richtigen Schlüssel verpackt
+  }
+  const liste=await Krypto.zuJson(k,INDEX,items);
+  await kette.catch(()=>{});
+  await kv('readwrite',s=>{s.put({key:alt,roh},'alt');for(const [n,b] of neu)s.put(b,n);s.put(liste,'index');s.put(t,'tresor');s.put(raw,'roh');return s.put(k,'key')}); // alles oder nichts
+  key=k; roh=raw; tresor=t;
+}
 async function abgleich(){
   if(!key||!cfg) return;
   if(laeuft){nochmal=true;return}
   laeuft=true; fehler=''; kopf();
   const bild=()=>JSON.stringify([items,!!roh,tresor?.v]), vorher=bild(), alterFehler=gezeigt;
   try{
-    for(const id of [...up]){
-      const b=await get('f:'+id);
-      if(b) try{await lege('dateien/'+id+'.enc',b)}catch(e){if(e.status!==422) throw e} // 422: liegt schon dort
-      up=up.filter(x=>x!==id); await sichere();
-    }
     await tresorAb();
     for(let v=0;;v++){
-      const r=await lade(INDEX); let fern=[];
-      if(r) try{fern=await Krypto.aufJson(key,INDEX,r.bytes)}catch{throw new Error('Die Daten im Repository gehören zu einem anderen Familienschlüssel.')}
-      if(!key) throw new Error('');
+      let {fern,sha}=await ladeListe();
+      // Dateien erst, wenn der Schlüssel sicher passt, und vor der Liste, die auf sie verweist
+      for(const id of [...up]){
+        const b=await get('f:'+id);
+        if(b) try{await lege('dateien/'+id+'.enc',b)}catch(e){if(e.status!==422) throw e} // 422: liegt schon dort
+        up=up.filter(x=>x!==id); await sichere();
+      }
       // v7 und v8 ließen für Geteiltes nur einen Vermerk stehen: übergehen, damit der ganze Eintrag wieder hochgeladen wird
       fern=fern.filter(y=>!y.geteilt);
       items=mische(items,fern);
@@ -154,10 +194,10 @@ async function abgleich(){
       // erst nach dem Mischen: Ein auf einem anderen Gerät verschobener Termin zählt dann schon
       farbeHolen(); raeumeAuf();
       if(!items.some(x=>!(da.get(x.id)>=x.upd))) break;
-      try{await lege(INDEX,await Krypto.zuJson(key,INDEX,items),r?.sha);break}
+      try{await lege(INDEX,await Krypto.zuJson(key,INDEX,items),sha);break}
       catch(e){if(![409,422].includes(e.status)||v>4) throw e} // gleichzeitig geändert: neu lesen und mischen
     }
-    await sichere();
+    await sichere(); if(neuerRoh){neuerRoh=null;await del('neuerRoh')}
     const loesche=async pfad=>{try{const j=await (await gh('/contents/'+pfad)).json();await gh('/contents/'+pfad,{method:'DELETE',body:JSON.stringify({message:'Aktualisiert',sha:j.sha})})}catch(e){if(e.status!==404) throw e}};
     for(const id of [...weg]){await loesche('dateien/'+id+'.enc');weg=weg.filter(x=>x!==id);await sichere()}
     vorrat();
@@ -246,7 +286,7 @@ function liste(){
   const zeile=t=>{const g=t.art==='gutschein', n=t.codes?gruppen(t.codes).length:0;
     const u=[t.datum?(g?'bis '+dKurz(t.datum):dKurz(t.datum)+(t.zeit?', '+t.zeit+' Uhr':'')):'',g?'':t.ort].filter(Boolean).join(' · ')||ART[t.art];
     const r=g?(t.rest!=null?eur.format(t.rest):''):alt(t)?'':t.datum&&relTag(t.datum)||'';
-    return `<a class="t ${t.art}${alt(t)?' alt':''}" href="#t-${t.id}"><div class="sym">${ico(I[t.art],26)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+' Tickets':''}</span></div><div class="r">${esc(r)}</div></a>`};
+    return `<a class="t ${t.art}${alt(t)?' alt':''}" href="#t-${t.id}"${kStil(t)}><div class="sym">${ico(I[t.art],26)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+' Tickets':''}</span></div><div class="r">${esc(r)}</div></a>`};
   const T=akt.filter(t=>t.art!=='gutschein'), G=akt.filter(t=>t.art==='gutschein');
   const block=(n,l)=>l.length?(filter==='alle'?`<h2>${n}</h2>`:'')+`<div class="liste">${l.map(zeile).join('')}</div>`:'';
   $('#main').innerHTML=(fehler&&fehler!=='offline'?`<div class="hinweis" role="alert">${esc(fehler)}</div>`:'')+
@@ -278,7 +318,7 @@ function blaettern(box,fertig){let z=0;const f=()=>{clearTimeout(z);z=setTimeout
 function ansicht(t){
   const K=karten(t), n=K.length; const mein=k=>k.t.id===t.id&&k.t.codes[k.i[0]].wer===ICH;
   let nr=Math.max(0,K.some(mein)?K.findIndex(mein):K.findIndex(k=>k.t.id===t.id)); // zuerst das eigene Ticket
-  $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}"><div class="kopf"><b>${esc(t.titel)}</b>${t.datum?`<span>${t.art==='gutschein'?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
+  $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}"${kStil(t)}><div class="kopf"><b>${esc(t.titel)}</b>${t.datum?`<span>${t.art==='gutschein'?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
     ${n&&t.codes.length?`<div class="codes" id="codes">${K.map((k,x)=>`<div class="seite" data-k="${x}">${werHtml(k.t.codes[k.i[0]])}${k.i.map((i,j)=>codeHtml(k.t,i,j===k.i.length-1||k.t.codes[i].l!==k.t.codes[k.i[k.i.length-1]].l)).join('')}</div>`).join('')}</div>${n>1?`<div class="punkte" id="zahl"></div>`:''}`:''}
     <div id="unten"></div></div><div id="tat"></div></div>`;
   const da=!!$('#codes'), zahl=()=>{if($('#zahl'))$('#zahl').textContent=nr+1+' / '+n};
@@ -287,7 +327,7 @@ function ansicht(t){
     document.querySelectorAll('.seite').forEach(s=>{const k=K[+s.dataset.k];male(s,k.t.codes);s.querySelectorAll('.code').forEach(b=>b.onclick=()=>gross(K,+s.dataset.k,+b.dataset.i))});
     const c=$('#codes'); c.scrollLeft=nr*c.clientWidth;
     // beim Wischen gehören Angaben und Knöpfe immer zum gezeigten Ticket
-    blaettern(c,x=>{if(x===nr||!K[x]||!c.isConnected)return;const alt=K[nr].t.id;nr=x;zahl();if(K[x].t.id!==alt){ersetze('#t-'+K[x].t.id);kopf()}einzelheiten(K[x].t,K[x])});
+    blaettern(c,x=>{if(x===nr||!K[x]||!c.isConnected)return;const alt=K[nr].t.id;nr=x;zahl();if(K[x].t.id!==alt){ersetze('#t-'+K[x].t.id);kopf();$('.pass').style.setProperty('--c',kartenFarbe(K[x].t.farbe||'')||'var(--karte)')}einzelheiten(K[x].t,K[x])});
   }
   scrollTo(0,0); wach(da);
 }
@@ -310,7 +350,7 @@ function einzelheiten(t,k){
 async function weitergeben(t,k){
   const cs=k.i.map(i=>t.codes[i]), geht=cs.filter(c=>!c.img), d=$('#dlg');
   if(!geht.length) return toast('Dieser Code geht nur als Original: Datei unten öffnen und teilen.');
-  const u=await Weitergabe.adresse({a:t.art,ti:t.titel,d:t.datum,z:t.zeit,o:t.ort,b:t.bereich,r:t.reihe,p:t.platz,l:cs[0].l,w:cs[0].wer,codes:geht}), kurz=u.length<=1300;
+  const u=await Weitergabe.adresse({a:t.art,ti:t.titel,d:t.datum,z:t.zeit,o:t.ort,b:t.bereich,r:t.reihe,p:t.platz,l:cs[0].l,w:cs[0].wer,farbe:t.farbe||localStorage.getItem(FARBE)||'',codes:geht}), kurz=u.length<=1300;
   const bild=kurz?await Import.bild({f:'QRCode',t:u,o:'ecLevel=L'}):'';
   d.innerHTML=`<h3>${cs[0].wer?'Ticket für '+esc(cs[0].wer):'Ticket weitergeben'}</h3>${kurz?`<img class="gibqr" alt="QR-Code zum Weitergeben" src="${bild}"><p class="note">Mit der Handykamera scannen. Dann öffnet sich nur dieses Ticket. Das ist nicht der Code für den Einlass.</p>`:'<p class="note">Der Code dieses Tickets ist für einen QR-Code zu lang. Der Link funktioniert.</p>'}<p class="note">Wer den Code oder Link hat, kann das Ticket nutzen.</p><div class="knoepfe"><button class="btn sec" id="gNo">Schließen</button><button class="btn" id="gLink">Link teilen</button></div>`;
   d.onclose=null; d.showModal(); $('#gNo').onclick=()=>d.close();
@@ -448,12 +488,13 @@ function sichtHtml(e){
 const betrag=n=>n==null?'':n.toLocaleString('de-DE',{minimumFractionDigits:2,useGrouping:false});
 function formular(){
   const e=entwurf, g=e.art==='gutschein', inp=(id,l,x='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(e[id])}" autocomplete="off" ${x}></div>`;
-  $('#main').innerHTML=`<div class="eng"><form class="card ${e.art}" id="f" novalidate>
+  $('#main').innerHTML=`<div class="eng"><form class="card ${e.art}" id="f"${kStil(e)} novalidate>
     <div class="arten" role="group" aria-label="Art">${Object.entries(ART).map(([k,n])=>`<button type="button" data-a="${k}" class="${k} ${k===e.art?'on':''}" aria-pressed="${k===e.art}">${n}</button>`).join('')}</div>
     ${inp('titel',g?'Geschäft oder Bezeichnung':'Titel')}
     <div class="zwei">${inp('datum',g?'Gültig bis':'Datum','type="date"')}${g?inp('pin','PIN','inputmode="numeric"'):inp('zeit','Uhrzeit','type="time"')}</div>
     ${g?`<div class="zwei"><div><label for="wert">Wert in €</label><input id="wert" inputmode="decimal" autocomplete="off" value="${esc(e.wertTxt??betrag(e.wert))}"></div><div><label for="rest">Restwert in €</label><input id="rest" inputmode="decimal" autocomplete="off" value="${esc(e.restTxt??betrag(e.rest))}"></div></div>`:inp('ort',e.art==='event'?'Ort':'Ort / Gate')}
     ${g?inp('nr','Gutscheinnummer'):e.art==='event'?`<div class="drei">${inp('bereich','Bereich')}${inp('reihe','Reihe')}${inp('platz','Platz')}</div>`:inp('platz','Platz')}
+    <button type="button" class="farbknopf" id="tFarbe"><span class="punkt"></span><span>Farbe</span><span class="note">${e.farbe?'eigene':'wie die App'}</span></button>
     <label for="notiz">Notiz</label><textarea id="notiz" rows="3">${esc(e.notiz)}</textarea>
     ${g?'':inp('nr','Buchungsnummer')}
     ${!g&&eltern()?mitHtml(e)+sichtHtml(e):''}
@@ -473,6 +514,7 @@ function formular(){
   document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>mitNeu(m=>{const p=b.dataset.p,i=m.indexOf(p);if(i<0)m.push(p);else m.splice(i,1)}));
   document.querySelectorAll('[data-si]').forEach(b=>b.onclick=()=>{e.sicht=b.dataset.si;neuZ()});
   if($('#gast')){const los=()=>{const p=$('#gast').value.split(',').map(x=>x.replace(/\s+/g,' ').trim().slice(0,40)).filter(Boolean);if(!p.length)return;mitNeu(m=>{for(const x of p)if(!m.includes(x))m.push(x)});$('#gast').focus({preventScroll:true})};$('#gastOk').onclick=los;$('#gast').onkeydown=x=>{if(x.key==='Enter'){x.preventDefault();los()}}}
+  $('#tFarbe').onclick=()=>farbDialog(e,neuZ);
   $('#dneu').onclick=()=>$('#pick').click(); $('#cneu').onclick=()=>codeTippen(neuZ);
   $('#loe')&&($('#loe').onclick=async()=>{const t=finde(e.id);if(!t||!await frage('Endgültig löschen?',e.titel+(gt(t)?' wird für alle gelöscht, die es sehen.':''),'Löschen'))return;
     weg.push(...(t.dateien||[]).map(d=>d.id));for(const d of t.dateien||[])await del('f:'+d.id);
@@ -552,7 +594,7 @@ async function start(){
   if(await get('bereich')) await kv('readwrite',s=>s.clear()); // Rest eines persönlichen Bereichs (v7, v8)
   key=await get('key')||null; roh=await get('roh')||null; tresor=await get('tresor')||null;
   if(neuerRoh) await put('neuerRoh',neuerRoh); else neuerRoh=await get('neuerRoh')||null; // Link gescannt, bevor der GitHub-Schlüssel da ist
-  if(roh||(key&&!neuerRoh)){await del('neuerRoh');return oeffne()}
+  if(roh||(key&&!neuerRoh)) return oeffne(); // ein gescannter Schlüssel hilft im Abgleich, falls der eigene nicht passt
   if(!cfg){phase='token';return zeichne()}
   try{
     tresor=(await holeTresor())?.t||null; fehler='';
@@ -568,7 +610,7 @@ async function start(){
 function info(){
   const th=localStorage.getItem(THEME)||'auto', akt=items.filter(meins);
   $('#main').innerHTML=`<div class="eng"><div class="card"><h2>Design</h2><div class="arten sonst">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,n])=>`<button data-th="${k}" class="${k===th?'on':''}" aria-pressed="${k===th}">${n}</button>`).join('')}</div>
-      <div class="farbwahl"><div class="frad" id="rad" role="slider" tabindex="0" aria-label="Farbe wählen: Richtung ist der Farbton, Abstand zur Mitte die Kräftigkeit" aria-valuemin="0" aria-valuemax="359"><span class="knob" id="knob"></span></div>
+      <div class="farbwahl">${RAD}
         <div><p class="note">Tippen oder ziehen: außen kräftig, zur Mitte hin grau.</p><button class="btn sec" id="std">Standard (Violett)</button></div></div></div>
     <div class="card"><h2>Hinzufügen</h2><p class="note" style="margin:0 4px">Mit + oben rechts, oder auf Android direkt aus Mail, Browser und Galerie: „Teilen“ und dann „Tickets“. Alle Tickets einer Veranstaltung nacheinander scannen, dann „Fertig“. Beim Einlass ein Ticket antippen und zur Seite wischen.</p></div>
     ${eltern()&&roh?`<div class="card"><h2>Familie</h2><p class="note" style="margin:0 4px 14px">${tresor?.kal?'Geräte mit dem Kalender-Schlüssel von School Desk verbinden sich von selbst. Alle anderen einmal per QR-Code oder Link.':'Jedes Gerät einmal per QR-Code oder Link verbinden.'}</p><div class="knoepfe unter"><button class="btn sec" id="verb">Weiteres Gerät verbinden</button><button class="btn sec" id="kopie">Familienschlüssel anzeigen</button></div></div>`:''}
@@ -576,22 +618,32 @@ function info(){
       <div class="knoepfe unter"><button class="btn sec" id="tk">GitHub-Schlüssel ändern</button></div></div>
     <p class="foot">${akt.length} ${akt.length===1?'Eintrag':'Einträge'}${up.length?', '+up.length+' Dateien warten auf Netz':''}<br><br>Erstellt von Ingo mit Claude</p></div>`;
   document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{localStorage.setItem(THEME,b.dataset.th);thema(b.dataset.th);info()});
-  farbrad();
+  farbrad({lies:()=>localStorage.getItem(FARBE),setz:w=>{localStorage.setItem(FARBE,w);thema(localStorage.getItem(THEME)||'auto')},fertig:farbeMerken});
   $('#verb')&&($('#verb').onclick=verbinden); $('#kopie')&&($('#kopie').onclick=()=>kopieDialog('Familienschlüssel',KOPIE));
   $('#tk').onclick=()=>{const d=$('#dlg');d.innerHTML=`<h3>GitHub-Schlüssel</h3><label for="nt">Neuer Schlüssel</label><input id="nt" type="password" autocomplete="off" placeholder="github_pat_…"><div class="knoepfe"><button class="btn sec" id="tNo">Abbrechen</button><button class="btn" id="tOk">Speichern</button></div>`;d.onclose=null;d.showModal();$('#tNo').onclick=()=>d.close();
     $('#tOk').onclick=()=>{const t=$('#nt').value.replace(/[\s"'„“]/g,'');if(!t)return;cfg={...cfg,token:t};localStorage.setItem(LS,JSON.stringify(cfg));d.close();zurueck();abgleich()}};
 }
 
-function farbrad(){
+const RAD='<div class="frad" id="rad" role="slider" tabindex="0" aria-label="Farbe wählen: Richtung ist der Farbton, Abstand zur Mitte die Kräftigkeit" aria-valuemin="0" aria-valuemax="359"><span class="knob" id="knob"></span></div>';
+function farbDialog(e,fertig){
+  const d=$('#dlg'); let w=e.farbe||'';
+  const zeig=()=>{$('#fMuster').setAttribute('style',kStil({farbe:w}).slice(8,-1))};
+  d.innerHTML=`<h3>Farbe des Tickets</h3><div class="pass" id="fMuster"><div class="kopf"><b>${esc($('#titel').value.trim()||'Ticket')}</b></div></div><div class="farbwahl mitte">${RAD}</div><button class="btn sec" id="std" style="width:100%;margin-top:14px">Wie die App</button><div class="knoepfe"><button class="btn sec" id="faNo">Abbrechen</button><button class="btn" id="faOk">Übernehmen</button></div>`;
+  d.onclose=()=>{d.innerHTML=''}; d.showModal(); zeig();
+  farbrad({lies:()=>w||localStorage.getItem(FARBE),setz:x=>{w=x;zeig()},fertig(){}});
+  $('#faNo').onclick=()=>d.close(); $('#faOk').onclick=()=>{e.farbe=w;d.close();fertig()};
+}
+// o: {lies, setz, fertig}; für die App-Farbe unter ⓘ und für einzelne Tickets
+function farbrad(o){
   const rad=$('#rad'), knob=$('#knob');
-  const zeig=()=>{const [h=275,k=60]=hs(),r=k/2,a=h*Math.PI/180;knob.style.left=50+r*Math.sin(a)+'%';knob.style.top=50-r*Math.cos(a)+'%';knob.style.background=`hsl(${h} ${75*k/100}% 32%)`;rad.setAttribute('aria-valuenow',h)};
-  const setz=w=>{localStorage.setItem(FARBE,w);thema(localStorage.getItem(THEME)||'auto');zeig()};
+  const zeig=()=>{const [h=275,k=60]=hs(o.lies()||''),r=k/2,a=h*Math.PI/180;knob.style.left=50+r*Math.sin(a)+'%';knob.style.top=50-r*Math.cos(a)+'%';knob.style.background=`hsl(${h} ${75*k/100}% 32%)`;rad.setAttribute('aria-valuenow',h)};
+  const setz=w=>{o.setz(w);zeig()};
   const nimm=e=>{const b=rad.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;setz(`hs:${Math.round(Math.atan2(x,-y)*180/Math.PI+360)%360},${Math.min(100,Math.round(Math.hypot(x,y)/(b.width/2)*100))}`)};
   rad.onpointerdown=e=>{zieht=true;rad.setPointerCapture(e.pointerId);nimm(e)};
   rad.onpointermove=e=>{if(zieht)nimm(e)};
-  rad.onpointerup=rad.onpointercancel=()=>{if(zieht){zieht=false;farbeMerken()}};
-  rad.onkeydown=e=>{const d={ArrowRight:5,ArrowUp:5,ArrowLeft:-5,ArrowDown:-5}[e.key];if(!d)return;e.preventDefault();const [h=275,k=60]=hs();setz(`hs:${(h+d+360)%360},${k}`);farbeMerken()};
-  $('#std').onclick=()=>{setz('');farbeMerken()};
+  rad.onpointerup=rad.onpointercancel=()=>{if(zieht){zieht=false;o.fertig()}};
+  rad.onkeydown=e=>{const d={ArrowRight:5,ArrowUp:5,ArrowLeft:-5,ArrowDown:-5}[e.key];if(!d)return;e.preventDefault();const [h=275,k=60]=hs(o.lies()||'');setz(`hs:${(h+d+360)%360},${k}`);o.fertig()};
+  $('#std').onclick=()=>{setz('');o.fertig()};
   zeig();
 }
 
@@ -605,7 +657,7 @@ async function holeGeteilt(){
 function teilen(){if(phase!=='offen'||!geteilt.length)return;const f=geteilt;geteilt=[];entwurf=null;stapel=[];zeichne();dazu(f)}
 
 addEventListener('hashchange',()=>{
-  if(location.hash.startsWith('#fs=')){neuerRoh=ausText(location.hash);ersetze(location.pathname,0);if(phase!=='offen') start();return}
+  if(location.hash.startsWith('#fs=')){neuerRoh=ausText(location.hash);ersetze(location.pathname,0);if(phase!=='offen') start();else abgleich();return}
   vollZu();if(!location.hash.startsWith('#t-'))wach(false);zeichne()});
 // jeder Verlaufseintrag merkt sich seine Tiefe, damit „Zurück“ nie aus der App führt
 addEventListener('popstate',()=>{if(history.state?.t==null)ersetze('',tief+1);else tief=history.state.t;vollZu()});
