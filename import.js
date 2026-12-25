@@ -121,9 +121,13 @@ const Import=(()=>{
     };
     try{
       // zweimal lesen: ausgeglichen (Schatten, helle Schrift auf dunklem Grund, kleine Zahlen) und unverändert (große Überschriften)
-      let f=await lies(flach(canvas),'3'), o=null;
-      if(f.gut<5) for(const grad of [90,270]){ // quer fotografiert?
-        const q=dreh(canvas,grad), x=await lies(flach(q),'3'); if(x.gut>f.gut+3){canvas=q;f=x;break}
+      let f=await lies(flach(canvas),'3'), o=null; const bild0=canvas;
+      // Quer fotografiert? Tesseract liest auch senkrechte Zeilen, aber schlecht; verraten tun es Wörter, die höher als breit sind.
+      const lage=x=>{const g=x.W.filter(v=>v.c>70&&/[\p{L}\d]{3}/u.test(v.s)), auf=g.filter(v=>v.s.length<4||v.r-v.x>v.h).length;return {auf,quer:auf<g.length/2,klar:auf>=5&&auf>x.W.length*.4}};
+      const erst=lage(f);
+      if(!erst.klar){ // auf dem Kopf stehende Schrift ergibt viele unsichere Wörter
+        let n=erst.auf+(erst.quer?0:2);
+        for(const grad of erst.quer?[270,90,180]:[180,90,270]){const c=dreh(bild0,grad), x=await lies(flach(c),'3'), l=lage(x); if(l.auf>n){n=l.auf;f=x;canvas=c} if(l.klar&&l.auf>8)break}
       }
       // der Bereich mit Text noch einmal, gerade gerückt und formatfüllend, mit größerem Umfeld für große Überschriften
       const k=neigung(f.N), nah=f.W.filter(v=>v.c>70&&v.s.length>1), q=(a,n)=>a.sort((x,y)=>x-y)[Math.round((a.length-1)*n)];
@@ -139,7 +143,7 @@ const Import=(()=>{
     }finally{ocrEnde=setTimeout(()=>{ocr=null;w.terminate()},60000)} // Speicher wieder freigeben
   }
   function dreh(c,grad){
-    const o=document.createElement('canvas'); o.width=c.height; o.height=c.width; const g=o.getContext('2d');
+    const o=document.createElement('canvas'); const quer=grad%180; o.width=quer?c.height:c.width; o.height=quer?c.width:c.height; const g=o.getContext('2d');
     g.translate(o.width/2,o.height/2); g.rotate(grad*Math.PI/180); g.drawImage(c,-c.width/2,-c.height/2); return o;
   }
   // Wörter aus allen Durchgängen vereinen (an jeder Stelle das sicherere) und wieder zu Zeilen verbinden
@@ -175,24 +179,40 @@ const Import=(()=>{
      die Angabe, wird gezielt rechts daneben und darunter nach einer Zahl gesucht; einzelne Ziffern übersieht die Texterkennung sonst. */
   async function nachlesen(bild,Z,lies){
     const k=Z.k, alle=()=>Z.flatMap(z=>z.w), rand=Math.min(bild.width,Math.max(0,...alle().map(v=>v.r))+60);
-    const stueck=(x,y,b,h,hell)=>{ // Ausschnitt, gerade gerückt und so vergrößert, dass die Schrift gut 40 Punkte hoch ist
+    const stueck=(x,y,b,h,hell,kk=k)=>{ // Ausschnitt, gerade gerückt und so vergrößert, dass die Schrift gut 40 Punkte hoch ist
       const f=Math.max(.6,Math.min(3,hell)), c=document.createElement('canvas'), g=c.getContext('2d'); c.width=Math.max(8,Math.round(b*f)+40); c.height=Math.max(8,Math.round(h*f)+40);
-      g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.save(); g.beginPath(); g.rect(20,20,c.width-40,c.height-40); g.clip(); g.imageSmoothingQuality='high'; g.setTransform(f,-k*f,0,f,20-x*f,20-y*f); g.drawImage(bild,0,0); g.restore();
+      g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.save(); g.beginPath(); g.rect(20,20,c.width-40,c.height-40); g.clip(); g.imageSmoothingQuality='high'; g.setTransform(f,-kk*f,0,f,20-x*f,20-y*f); g.drawImage(bild,0,0); g.restore();
       // Papier wird weiß, Schrift schwarz; der hellere Rand würde sonst als Rahmen gelesen. Dunkler Grund wird umgekehrt.
       const im=g.getImageData(20,20,c.width-40,c.height-40), p=im.data, v=new Uint8Array(p.length/4); for(let i=0,j=0;j<p.length;i++,j+=4) v[i]=.3*p[j]+.59*p[j+1]+.11*p[j+2];
       const o=[...v].filter((_,i)=>i%7===0).sort((a,b)=>a-b), q=n=>o[Math.floor((o.length-1)*n)], um=q(.5)-q(.02)<q(.98)-q(.5), grund=q(.5), tinte=um?q(.98):q(.02), sp=Math.max(40,Math.abs(grund-tinte))*.8;
       for(let i=0,j=0;j<p.length;i++,j+=4) p[j]=p[j+1]=p[j+2]=Math.max(0,Math.min(255,255-(Math.abs(grund-v[i])*(um===(v[i]>grund)?1:0)-sp*.15)/sp*255));
       g.putImageData(im,20,20); return {c,f};
     };
-    const summe=W=>W.reduce((n,v)=>n+Math.max(0,v.c-40)*v.s.replace(/[^\p{L}\d]/gu,'').length,0);
+    const summe=W=>W.reduce((n,v)=>n+Math.max(0,v.c-40)*v.s.replace(/[^\p{L}\d]/gu,'').length**1.5,0); // ganze Wörter zählen mehr als Bruchstücke
     const DATUM=/\d{1,2}\.\s?(?:\d{1,2}\.|\p{L}{3})/u, SITZ=/(?<!\p{L})(?:Reihe|Platz|Sitz|Block|Rang|Loge)(?!\p{L})/iu;
-    const gross=[...Z].filter(z=>/\p{L}{2}/u.test(z.s)).sort((a,b)=>b.h-a.h).slice(0,2);
+    const gross=[...Z].filter(z=>/\p{L}{2}/u.test(z.s)).sort((a,b)=>b.h-a.h).slice(0,2), kopf=gross.find(z=>/\p{L}{4}/u.test(z.s));
+    const unter=kopf&&Z.find(b=>b.y-kopf.y>kopf.h*.6&&b.y-kopf.y<kopf.h*2.2&&Math.abs(b.x-kopf.x)<kopf.h&&/\p{L}{3}/u.test(b.s)&&!gross.includes(b)); if(unter) gross.push(unter); // Untertitel
     for(const z of [...new Set([...gross,...Z.filter(z=>DATUM.test(z.s)).slice(0,2),...(Z.some(z=>SITZ.test(z.s))?Z.filter(z=>SITZ.test(z.s)&&/\d/.test(z.s)).slice(0,2):[...Z].sort((a,b)=>a.s.length-b.s.length).slice(0,8))])]){
       if(!Z.includes(z)) continue;
-      const h=z.h, x=Math.max(0,z.x-h*.6), band=Z.filter(b=>Math.abs(b.y-z.y)<h*.45&&b.x>x-1), {c,f}=stueck(x,z.y-h*.85,rand-x,h*1.7,44/h);
-      const n=(await lies(c,'7')).W.filter(v=>v.c>=50); if(!n.length||summe(n)<=summe(band.flatMap(b=>b.w))*1.05) continue;
-      Z=[...Z.filter(b=>!band.includes(b)),...verbinde(n.map(v=>({...v,x:(v.x-20)/f+x,r:(v.r-20)/f+x,y:z.y,h:v.h/f})))];
+      let x0=z.x, a=z.w[0]; const kz=gross.includes(z), ende=b=>b.w[b.w.length-1].r; let best=null, h=z.h, bis=rand;
+      if(kz){ // schräge Wörter haben zu hohe Rahmen; Bruchstücke derselben Zeile zeigen die wahre Größe und das Ende
+        const nah=Z.filter(b=>b!==z&&Math.abs(b.y-z.y)<z.h*.55&&b.h>z.h*.35).sort((p,q)=>p.x-q.x), kette=[z]; let r=ende(z);
+        for(const b of [...nah].reverse()) if(b.x<x0&&x0-ende(b)<z.h*2){kette.push(b);x0=b.x;a=b.w[0]}
+        for(const b of nah) if(b.x>x0&&!kette.includes(b)&&b.x-r<z.h*2){kette.push(b);r=Math.max(r,ende(b))}
+        h=Math.max(z.h*.4,Math.min(z.h,...kette.flatMap(b=>b.w).filter(v=>/\p{L}{3}/u.test(v.s)).map(v=>v.h))); bis=Math.min(rand,r+h*2);
+      }
+      const x=Math.max(0,x0-h*.6), hoch=kz?1.2:.85;
+      for(const dk of kz?[0,.02,-.02,.04,-.04,.06,-.06]:[0]){ // Überschriften auf gewölbtem Papier laufen anders schräg als der Rest
+        const y=dk?a.y:z.y, m=X=>y+dk*(X-(a.x+a.r)/2), {c,f}=stueck(x,y-h*hoch-dk*(a.x+a.r)/2,bis-x,h*2*hoch,44/h,k+dk);
+        const n=(await lies(c,'7')).W.filter(v=>v.c>=50), band=Z.filter(b=>b.x>x-1&&b.x<bis&&Math.abs(b.y-m((b.x+b.w[b.w.length-1].r)/2))<h*(kz?.75:.45)||b===z), wert=summe(n);
+        if(n.length&&wert>summe(band.flatMap(b=>b.w))*1.05&&wert>(best?best.wert*(best.dk?1.02:1.1):0)) best={wert,dk,band,n:n.map(v=>({...v,x:(v.x-20)/f+x,r:(v.r-20)/f+x,y:z.y,h:Math.min(v.h/f,h*1.2)}))};
+        if(!dk&&n.length&&n.every(v=>v.c>=90)&&n[n.length-1].r>(bis-x-h*3)*f) break; // schon gerade und vollständig
+      }
+      if(best) Z=[...Z.filter(b=>!best.band.includes(b)),...verbinde(best.n)];
     }
+    // Bei gewölbtem Papier bleiben Bruchstücke der Überschrift knapp darüber oder darunter stehen
+    const nur=t=>t.toLowerCase().replace(/[^\p{L}\d]/gu,'');
+    Z=Z.filter(b=>!Z.some(z=>z!==b&&z.h>b.h&&Math.abs(z.y-b.y)<z.h&&b.x>z.x&&b.x<z.w[z.w.length-1].r&&nur(z.s).length>nur(b.s).length&&nur(b.s).length>2&&nur(z.s).includes(nur(b.s))));
     // Steht über oder unter der Überschrift eine Lücke von einer Zeile, fehlt dort vielleicht ihr anderer Teil
     const top=[...Z].filter(z=>/\p{L}{3}/u.test(z.s)).sort((a,b)=>b.h-a.h)[0];
     if(top) for(const d of [-1,1]){
@@ -257,9 +277,10 @@ const Import=(()=>{
     }
     return out;
   }
-  async function pkpass(bytes,d){
+  async function pkpass(bytes,ziel){
     const z=await entpacke(bytes);
-    if(!z.has('pass.json')){let n=0;for(const [k,f] of z)if(/\.pkpass$/i.test(k)){await pkpass(await f(),d);n++}if(!n)throw new Error('Das ist keine Wallet-Datei.');return}
+    if(!z.has('pass.json')){let n=0;for(const [k,f] of z)if(/\.pkpass$/i.test(k)){await pkpass(await f(),ziel);n++}if(!n)throw new Error('Das ist keine Wallet-Datei.');return}
+    const d={art:ziel.art,titel:'',datum:'',zeit:'',ort:'',bereich:'',reihe:'',platz:'',nr:'',notiz:'',codes:[]};
     const j=JSON.parse(new TextDecoder().decode(await z.get('pass.json')())), tr={};
     const lp=['de','en'].map(x=>[...z.keys()].find(k=>k.toLowerCase()===x+'.lproj/pass.strings')).find(Boolean);
     if(lp){const b=await z.get(lp)(), s=new TextDecoder(b[0]===0xff?'utf-16le':b[0]===0xfe||b[0]===0?'utf-16be':'utf-8').decode(b);for(const m of s.matchAll(/"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"/g))tr[m[1]]=m[2].replace(/\\n/g,'\n').replace(/\\(.)/g,'$1')}
@@ -268,12 +289,20 @@ const Import=(()=>{
     const F=[...(g.headerFields||[]),...prim,...(g.secondaryFields||[]),...(g.auxiliaryFields||[])].map(f=>({k:(f.key||'').toLowerCase(),l:T(f.label),v:wert(f,T)})).filter(f=>f.v);
     if(!d.art) d.art=art==='boardingPass'?(g.transitType==='PKTransitTypeAir'?'flug':g.transitType==='PKTransitTypeTrain'?'bahn':'sonst'):art==='eventTicket'?'event':art==='storeCard'?'ausweis':'sonst';
     if(!d.titel) d.titel=art==='boardingPass'&&prim.length>1?prim.slice(0,2).map(f=>wert(f,T)).join(' → '):art==='eventTicket'&&prim[0]?wert(prim[0],T):[T(j.logoText)||T(j.organizationName),art==='coupon'?wert(prim[0]||{},T):''].filter(Boolean).join(' · ')||T(j.description);
-    const rd=j.relevantDate||j.relevantDates?.[0]?.date||j.relevantDates?.[0]?.startDate, dt=d.art==='ausweis'?j.expirationDate:rd;
+    // neuere Karten nennen Haus, Beginn und Plätze eindeutig in „semantics“, am Pass oder an einem Feld
+    const sem=Object.assign({},...['headerFields','primaryFields','secondaryFields','auxiliaryFields','backFields'].flatMap(k=>(g[k]||[]).map(f=>f.semantics||{})),j.semantics||{});
+    if(d.art==='event'){
+      if(!d.ort) d.ort=T(sem.venueName);
+      const e=[].concat(sem.seats||[]); if(e.length===1){const q=e[0];d.bereich||=T(q.seatSection);d.reihe||=T(q.seatRow);d.platz||=T(q.seatNumber)}
+    }
+    const rd=(d.art==='event'&&sem.eventStartDate)||j.relevantDate||j.relevantDates?.[0]?.date||j.relevantDates?.[0]?.startDate, dt=d.art==='ausweis'?j.expirationDate:rd;
     if(dt&&!d.datum){const x=new Date(dt);if(!isNaN(x)){d.datum=x.toLocaleDateString('sv-SE');if(d.art!=='ausweis')d.zeit=x.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}}
     const find=re=>F.find(f=>re.test(f.k)||re.test(f.l))?.v;
     {const s=find(/seat|sitz|platz/i)||'';
       if(d.art==='event'){const o=Felder.sitz([{s,x:0,y:0,h:9}]);d.bereich||=find(/section|block|bereich|sektor/i)||o.bereich||'';d.reihe||=find(/\brow\b|^row|reihe/i)||o.reihe||'';d.platz||=o.platz||(/^.*,\s*(\w+)$/.exec(s)?.[1])||s}
       else d.platz||=s} if(d.art==='event') d.ort||=find(/venue|location|\bort\b|spielort/i)||'';
+    // was dann noch fehlt (etwa das Datum als reiner Text), aus den beschrifteten Feldern lesen
+    Felder.fuelle([F.map((f,i)=>({s:f.l&&!/^\W*$/.test(f.l)?f.l+': '+f.v:f.v,x:0,y:i*40,h:10}))],d);
     d.notiz=[d.notiz,F.filter(f=>![d.titel,d.platz,d.ort,d.bereich,d.reihe].includes(f.v)).map(f=>(f.l?f.l+': ':'')+f.v).join('\n')].filter(Boolean).join('\n\n');
     const seen=new Set();
     for(const c of j.barcodes?.length?j.barcodes.slice(0,1):[j.barcode]){
@@ -282,6 +311,11 @@ const Import=(()=>{
       let b=null; if(!ascii(c.message)) b=b64(/utf-?8/i.test(c.messageEncoding||'')?new TextEncoder().encode(c.message):Uint8Array.from(c.message,x=>x.charCodeAt(0)&255));
       d.codes.push({f,t:c.message,b,l:T(c.altText)===c.message?'':T(c.altText)});
     }
+    // mehrere Karten in einem Eintrag: der Platz gehört zum Code, Gemeinsames legt dateien() zusammen
+    if(d.art==='event'&&d.codes.length&&(d.bereich||d.reihe||d.platz)){const o={};for(const k of ['bereich','reihe','platz']){if(d[k])o[k]=d[k];d[k]=''}for(const c of d.codes){c.sitz=o;c.l=''}}
+    if(ziel.titel&&ziel.titel===d.titel) d.notiz='';
+    const {codes,notiz,...rest}=d; for(const k in rest) if(rest[k]&&!ziel[k]) ziel[k]=rest[k];
+    ziel.notiz=[ziel.notiz,notiz].filter(Boolean).join('\n\n'); ziel.codes.push(...codes);
   }
   function wert(f,T){
     const v=f.value; if(v==null) return '';

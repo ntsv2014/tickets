@@ -18,6 +18,6 @@
     "action": "./teilen",
     "method": "POST",
     "enctype": "multipart/form-data",
-    "params": {"files": [{"name": "dateien", "accept": ["application/pdf", "image/*", "application/vnd.apple.pkpass", ".pkpass", ".pkpasses"]}]}
+    "params": {"files": [{"name": "dateien", "accept": ["application/pdf", "image/*", "application/vnd.apple.pkpass", "application/vnd.apple.pkpasses", "application/octet-stream", "application/zip", ".pkpass", ".pkpasses"]}]}
   }
 }
