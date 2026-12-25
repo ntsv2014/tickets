@@ -1,6 +1,6 @@
 'use strict';
 {
-const LS='tickets.cfg', THEME='tickets.theme', INDEX='index.enc', $=s=>document.querySelector(s);
+const LS='tickets.cfg', THEME='tickets.theme', $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
 const ico=(d,n=24,w=1.8)=>`<svg viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -14,9 +14,16 @@ const I={
   neu:'<path d="M20 12a8 8 0 1 1-2.340-5.660"/><path d="M20 4v5h-5"/>', stift:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>', datei:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
   kamera:'<path d="M4 8h3l1.500-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>', teilen:'<path d="M12 15V4M8 7.500 12 4l4 3.500M5 12v8h14v-8"/>', weg:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', kal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>', qr:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500H14zM20 14v3M17 20h3M14 20h.01"/>', x:'<path d="M6 6l12 12M18 6 6 18"/>'};
 const ART={event:'Event',flug:'Flug',bahn:'Bahn',gutschein:'Gutschein',sonst:'Sonstiges'};
+const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
 // „Wer kommt mit?“ fragen nur die Geräte der Eltern; den Namen kennt die Einkaufsliste
 const FAMILIE=['Barbara','Ingo','Jette','Johannes'], ELTERN=['Barbara','Ingo'];
 const ich=()=>read('einkauf.cfg')?.name||'', eltern=()=>!FAMILIE.includes(ich())||ELTERN.includes(ich());
+/* Jede Person hat einen eigenen Bereich mit eigenem Passwort. Ingos liegt seit der ersten Fassung im Hauptordner.
+   ICH und P gelten bis zum nächsten Laden der Seite. */
+const ICH=FAMILIE.includes(ich())?ich():'Ingo', P=ICH==='Ingo'?'':'personen/'+ICH+'/', INDEX=P+'index.enc', TRESOR=P+'tresor.json';
+/* Sichtbarkeit: ohne Angabe sieht nur, wer den Eintrag angelegt hat, das Ticket; „teilnehmer“ liegt für alle
+   Mitkommenden aus der Familie einzeln verschlüsselt in geteilt/<id>.json. Ändern dürfen es nur die Eltern und wer es angelegt hat. */
+const gt=t=>t.sicht==='teilnehmer'&&!t.del, sieht=t=>FAMILIE.filter(n=>n===(t.von||ICH)||t.mit?.includes(n)), darf=t=>!gt(t)||t.von===ICH||ELTERN.includes(ICH);
 const FILTER=[['alle','Alle'],['tickets','Tickets'],['gutschein','Gutscheine']];
 
 /* ---------- Speicher auf dem Gerät: nur Verschlüsseltes und der nicht auslesbare Schlüssel ---------- */
@@ -25,12 +32,11 @@ const db=()=>dbp??=new Promise((ok,no)=>{const r=indexedDB.open('tickets',1);r.o
 const kv=(mode,f)=>db().then(d=>new Promise((ok,no)=>{const t=d.transaction('kv',mode),r=f(t.objectStore('kv'));t.oncomplete=()=>ok(r?.result);t.onerror=t.onabort=()=>no(t.error)}));
 const get=k=>kv('readonly',s=>s.get(k)), put=(k,v)=>kv('readwrite',s=>s.put(v,k)), del=k=>kv('readwrite',s=>s.delete(k));
 
-const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
 let cfg=read(LS);
 // Alle Apps unter ntsv2014.github.io teilen sich den Speicher: Schlüssel der Einkaufsliste übernehmen
 const shopKey=()=>read('einkauf.cfg')?.token||'';
 if(!cfg&&shopKey()){cfg={owner:'ntsv2014',repo:'tickets-daten',token:shopKey()};localStorage.setItem(LS,JSON.stringify(cfg))}
-let key=null, tresor=null, items=[], up=[], weg=[], filter='alle', entwurf=null, geteilt=[], fehler='', laeuft=false, nochmal=false, phase='start', gezeigt='';
+let key=null, tresor=null, items=[], up=[], weg=[], paar=null, leute={}, gs={}, wegG=[], filter='alle', entwurf=null, geteilt=[], fehler='', laeuft=false, nochmal=false, phase='start', gezeigt='';
 
 /* App-Farbe über den Farbkreis (wie in School Desk): „hs:<Farbton>,<Kräftigkeit 0–100>“, leer = Violett.
    Die Farben der Ticketarten bleiben, damit man sie weiter unterscheidet. */
@@ -72,12 +78,67 @@ const lege=(pfad,bytes,sha)=>gh('/contents/'+pfad,{method:'PUT',body:JSON.string
 /* ---------- Abgleich: je Eintrag gewinnt die neuere Fassung ---------- */
 function mische(a,b){const m=new Map(a.map(x=>[x.id,x]));for(const y of b){const x=m.get(y.id);if(!x||y.upd>x.upd)m.set(y.id,y)}return [...m.values()]}
 let kette=Promise.resolve();
-const sichere=()=>kette=kette.catch(()=>{}).then(async()=>{if(!key)return;await put('index',await Krypto.zuJson(key,INDEX,items));await put('up',up);await put('weg',weg)});
+const sichere=()=>kette=kette.catch(()=>{}).then(async()=>{if(!key)return;await put('index',await Krypto.zuJson(key,INDEX,items));await put('up',up);await put('weg',weg);await put('gs',gs);await put('leute',leute);await put('wegG',wegG)});
 // Die Farbe gilt auf allen Geräten einer Person: Sie reist verschlüsselt mit, als Eintrag, den die Liste nie zeigt (del)
 const FID='farbe'+(ich()?'-'+ich():''); // jede Person hat ihre eigene
 function farbeMerken(){const w=localStorage.getItem(FARBE)||'';if((items.find(x=>x.id===FID)?.farbe||'')!==w)setze({id:FID,del:true,farbe:w})}
 function farbeHolen(){const t=items.find(x=>x.id===FID);if(!t||t.farbe===(localStorage.getItem(FARBE)||'')||zieht)return;localStorage.setItem(FARBE,t.farbe);thema(localStorage.getItem(THEME)||'auto')}
 let zieht=false;
+/* ---------- Teilen in der Familie ----------
+   schluessel/<Name>.json: öffentlicher Schlüssel, dazu der private, verschlüsselt mit dem eigenen Hauptschlüssel.
+   leute[Name]={sha,pub,neu}: „neu“ ist ein geänderter Schlüssel, der erst nach Bestätigung unter ⓘ gilt, sonst könnte
+   sich jemand mit Schreibrecht unbemerkt als andere Person ausgeben.
+   gs[id]={sha,upd,fuer}: zuletzt gesehener Stand von geteilt/<id>.json */
+async function ordner(pfad){try{return (await (await gh('/contents/'+pfad)).json()).filter(f=>f.type==='file'&&f.name.endsWith('.json'))}catch(e){if(e.status!==404) throw e;await gh('');return []}}
+const text=b=>new TextDecoder().decode(b), offenNoch=()=>{if(!key) throw new Error('')};
+async function schluesselAb(){
+  const L=await ordner('schluessel');
+  for(const f of L){
+    const n=f.name.slice(0,-5); if(!FAMILIE.includes(n)||n===ICH||leute[n]?.sha===f.sha) continue;
+    let pub; try{pub=JSON.parse(text((await lade('schluessel/'+f.name)).bytes)).pub;await Krypto.oeffentlich(pub)}catch(e){if(e.status!=null) throw e;continue}
+    const x=leute[n]; leute[n]=!x||x.pub===pub?{sha:f.sha,pub}:{sha:f.sha,pub:x.pub,neu:pub};
+  }
+  const pfad='schluessel/'+ICH+'.json', da=L.find(f=>f.name===ICH+'.json');
+  if(paar&&da&&leute[ICH]?.sha===da.sha) return;
+  for(let v=0;v<3;v++){
+    const r=await lade(pfad); offenNoch();
+    if(r) try{const j=JSON.parse(text(r.bytes));paar=await Krypto.privat(await Krypto.auf(key,pfad,Krypto.unb64(j.privat)));leute[ICH]={sha:r.sha,pub:j.pub};await put('paar',paar);return}catch{}
+    const n=await Krypto.paar(), j={v:1,pub:n.pub,privat:Krypto.b64(await Krypto.zu(key,pfad,n.privat))};
+    try{await lege(pfad,new TextEncoder().encode(JSON.stringify(j,null,1)+'\n'),r?.sha)}catch(e){if(![409,422].includes(e.status)) throw e} // anderes Gerät war schneller
+  }
+  throw new Error('Der eigene Schlüssel ließ sich nicht anlegen. Bitte später noch einmal abgleichen.');
+}
+async function geteiltesAb(){
+  for(let v=0;v<4;v++){
+    const L=await ordner('geteilt'), da=new Set(L.map(f=>f.name.slice(0,-5)));
+    for(const f of L){
+      const id=f.name.slice(0,-5), pfad='geteilt/'+f.name; if(gs[id]?.sha===f.sha) continue;
+      const b=Krypto.unb64((await (await gh('/git/blobs/'+f.sha)).json()).content);
+      let t=null; try{t=await Krypto.teilAuf(paar,pfad,JSON.parse(text(b)));if(t.id!==id)t=null}catch{}
+      offenNoch(); const x=items.find(y=>y.id===id);
+      if(t){const {fuer,...rest}=t;gs[id]={sha:f.sha,upd:t.upd,fuer};if(!wegG.includes(id)&&(!x||x.geteilt||t.upd>x.upd)) items=items.filter(y=>y.id!==id).concat({...rest,sicht:'teilnehmer'})}
+      else{gs[id]={sha:f.sha};if(x&&gt(x)) items=items.filter(y=>y.id!==id)} // nicht (mehr) für mich
+    }
+    // im Repository gelöscht oder zurückgezogen; GitHub zeigt eben Hochgeladenes manchmal erst nach einer Weile
+    for(const id of Object.keys(gs)) if(!da.has(id)&&!(gs[id].zeit>Date.now()-6e4)){delete gs[id];items=items.filter(t=>t.id!==id||!gt(t))}
+    let nochmal=false;
+    for(const t of items.filter(t=>gt(t)&&darf(t))){
+      const N=sieht(t).filter(n=>leute[n]?.pub), fuer=N.map(n=>n+':'+leute[n].pub.slice(0,24)), g=gs[t.id], pfad='geteilt/'+t.id+'.json';
+      if(g?.upd>=t.upd&&fuer.every(x=>g.fuer.includes(x))) continue;
+      const j=await Krypto.teilZu(N.map(n=>leute[n].pub),pfad,{...t,fuer});
+      try{const a=await (await lege(pfad,new TextEncoder().encode(JSON.stringify(j)),g?.sha)).json();gs[t.id]={sha:a.content.sha,upd:t.upd,fuer,zeit:Date.now()}}
+      catch(e){if(![409,422].includes(e.status)) throw e;delete gs[t.id];nochmal=true}
+    }
+    await sichere(); if(!nochmal) return;
+  }
+}
+// Was geteilt ist, steht im eigenen Verzeichnis nur als Vermerk {id,del,geteilt,upd}, damit andere eigene Geräte die alte Fassung nicht zurückholen
+function mischeEigene(fern){
+  const lok=new Map(items.map(x=>[x.id,x]));
+  items=mische(items,fern.filter(y=>!(y.geteilt&&lok.has(y.id)&&gt(lok.get(y.id)))));
+  const nun=new Map(items.map(x=>[x.id,x]));
+  return items.filter(t=>!gt(t)).concat(fern.filter(y=>nun.has(y.id)&&gt(nun.get(y.id))).map(y=>y.geteilt?y:{id:y.id,del:true,geteilt:true,upd:nun.get(y.id).upd}));
+}
 async function abgleich(){
   if(!key||!cfg) return;
   if(laeuft){nochmal=true;return}
@@ -89,23 +150,24 @@ async function abgleich(){
       if(b) try{await lege('dateien/'+id+'.enc',b)}catch(e){if(e.status!==422) throw e} // 422: liegt schon dort
       up=up.filter(x=>x!==id); await sichere();
     }
+    await schluesselAb(); await geteiltesAb();
     for(let v=0;;v++){
       const r=await lade(INDEX); let fern=[];
       if(r) try{fern=await Krypto.aufJson(key,INDEX,r.bytes)}catch{throw new Error('Die Daten im Repository gehören zu einem anderen Passwort. Unter ⓘ sperren und neu entsperren.')}
       if(!key) throw new Error('');
-      items=mische(items,fern);
+      mischeEigene(fern);
       const da=new Map(fern.map(x=>[x.id,x.upd]));
       // erst nach dem Mischen: Ein auf einem anderen Gerät verschobener Termin zählt dann schon
       farbeHolen(); raeumeAuf();
-      if(!items.some(x=>!(da.get(x.id)>=x.upd))) break;
-      try{await lege(INDEX,await Krypto.zuJson(key,INDEX,items),r?.sha);break}
+      const eigene=mischeEigene(fern);
+      if(!eigene.some(x=>!(da.get(x.id)>=x.upd))) break;
+      try{await lege(INDEX,await Krypto.zuJson(key,INDEX,eigene),r?.sha);break}
       catch(e){if(![409,422].includes(e.status)||v>4) throw e} // gleichzeitig geändert: neu lesen und mischen
     }
     await sichere();
-    for(const id of [...weg]){
-      try{const j=await (await gh('/contents/dateien/'+id+'.enc')).json();await gh('/contents/dateien/'+id+'.enc',{method:'DELETE',body:JSON.stringify({message:'Aktualisiert',sha:j.sha})})}catch(e){if(e.status!==404) throw e}
-      weg=weg.filter(x=>x!==id); await sichere();
-    }
+    const loesche=async pfad=>{try{const j=await (await gh('/contents/'+pfad)).json();await gh('/contents/'+pfad,{method:'DELETE',body:JSON.stringify({message:'Aktualisiert',sha:j.sha})})}catch(e){if(e.status!==404) throw e}};
+    for(const id of [...wegG]){await loesche('geteilt/'+id+'.json');delete gs[id];wegG=wegG.filter(x=>x!==id);await sichere()}
+    for(const id of [...weg]){await loesche('dateien/'+id+'.enc');weg=weg.filter(x=>x!==id);await sichere()}
     vorrat();
   }catch(e){fehler=e.status===0?'offline':e.message}
   laeuft=false;
@@ -117,8 +179,8 @@ async function abgleich(){
 function raeumeAuf(){
   const g=new Date();g.setDate(g.getDate()-1);const gestern=g.toLocaleDateString('sv-SE');
   items=items.map(t=>{
-    if(t.del||t.art!=='event'||!t.datum||t.datum>=gestern||!t.dateien?.length||entwurf?.id===t.id) return t;
-    const ids=t.dateien.map(d=>d.id); weg.push(...ids); up=up.filter(x=>!ids.includes(x));
+    if(t.del||t.art!=='event'||!t.datum||t.datum>=gestern||!t.dateien?.length||entwurf?.id===t.id||!darf(t)) return t;
+    const ids=t.dateien.map(d=>d.id); weg.push(...ids); up=up.filter(x=>!ids.includes(x)); if(gt(t)) nochmal=true;
     return {...t,dateien:[],upd:Math.max(Date.now(),t.upd+1)};
   });
 }
@@ -126,12 +188,14 @@ function raeumeAuf(){
 async function vorrat(){
   // Kopien auf diesem Gerät löschen, die zu keinem Eintrag mehr gehören
   try{for(const k of await kv('readonly',s=>s.getAllKeys())) if(String(k).startsWith('f:')&&!up.includes(k.slice(2))&&!items.some(t=>t.dateien?.some(d=>d.id===k.slice(2)))) await del(k)}catch{}
-  try{for(const t of items) if(!t.del&&!alt(t)) for(const d of t.dateien||[]) await anhang(d.id,true)}catch{}
+  try{for(const t of items) if(!t.del&&!alt(t)) for(const d of t.dateien||[]) await anhang(d,true)}catch{}
 }
-async function anhang(id,nurHolen){
-  let b=await get('f:'+id);
+// Originale haben je einen eigenen Schlüssel (d.k), der im Eintrag steht; ältere hängen am Hauptschlüssel
+const dKey=d=>d.k?Krypto.schluessel(d.k):key;
+async function anhang(d,nurHolen){
+  const id=d.id; let b=await get('f:'+id);
   if(!b){const r=await lade('dateien/'+id+'.enc');if(!r)throw new Error('Die Datei fehlt im Repository.');b=r.bytes;await put('f:'+id,b)}
-  return nurHolen?null:Krypto.auf(key,'dateien/'+id+'.enc',b);
+  return nurHolen?null:Krypto.auf(await dKey(d),'dateien/'+id+'.enc',b);
 }
 
 /* ---------- Angaben ---------- */
@@ -158,7 +222,7 @@ function kopf(){
   const titel=!unter?'Tickets':h==='#info'?'Info':h==='#form'?(entwurf?.neu?'Neu':'Bearbeiten'):ART[t?.art]||'';
   $('#top').innerHTML=(unter?`<button class="ib plain" id="zur" aria-label="Zurück">${ico(I.zurueck,26,2.4)}</button>`:'')+`<h1>${titel}</h1>`+
     (offen&&!unter?`<button class="ib${laeuft?' spin':''}" id="syn" aria-label="Abgleichen" ${laeuft?'disabled':''}>${ico(I.neu,22)}</button><button class="ib" id="inf" aria-label="Info und Einstellungen">${ico(I.info,24)}</button><button class="ib" id="add" aria-label="Hinzufügen">${ico(I.plus,24,2.2)}</button>`:'')+
-    (t?`<button class="ib" id="edit" aria-label="Bearbeiten">${ico(I.stift,22)}</button>`:'');
+    (t&&darf(t)?`<button class="ib" id="edit" aria-label="Bearbeiten">${ico(I.stift,22)}</button>`:'');
   const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
   on('#zur',zurueck); on('#syn',abgleich); on('#inf',()=>location.hash='info'); on('#add',neu);
   on('#edit',()=>{entwurf={...structuredClone(t),anh:[],raus:[]};location.hash='form'});
@@ -219,7 +283,8 @@ function karten(t){
 const werHtml=c=>c.wer?`<div class="wer">${esc(c.wer)}</div>`:'';
 function blaettern(box,fertig){let z=0;const f=()=>{clearTimeout(z);z=setTimeout(()=>fertig(Math.round(box.scrollLeft/box.clientWidth)),90)};box.addEventListener('scroll',f,{passive:true})}
 function ansicht(t){
-  const K=karten(t), n=K.length; let nr=Math.max(0,K.findIndex(k=>k.t.id===t.id));
+  const K=karten(t), n=K.length; const mein=k=>k.t.id===t.id&&k.t.codes[k.i[0]].wer===ICH;
+  let nr=Math.max(0,K.some(mein)?K.findIndex(mein):K.findIndex(k=>k.t.id===t.id)); // zuerst das eigene Ticket
   $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}"><div class="kopf"><b>${esc(t.titel)}</b>${t.datum?`<span>${t.art==='gutschein'?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
     ${n&&t.codes.length?`<div class="codes" id="codes">${K.map((k,x)=>`<div class="seite" data-k="${x}">${werHtml(k.t.codes[k.i[0]])}${k.i.map((i,j)=>codeHtml(k.t,i,j===k.i.length-1||k.t.codes[i].l!==k.t.codes[k.i[k.i.length-1]].l)).join('')}</div>`).join('')}</div>${n>1?`<div class="punkte" id="zahl"></div>`:''}`:''}
     <div id="unten"></div></div><div id="tat"></div></div>`;
@@ -237,15 +302,15 @@ function einzelheiten(t,k){
   const g=t.art==='gutschein', ev=t.art==='event', f=(l,v,c='')=>v||v===0?`<div class="${c}"><span>${l}</span><b>${esc(v)}</b></div>`:'';
   const frist=ev&&t.datum&&t.dateien?.length?lokal(t.datum):null; frist?.setDate(frist.getDate()+1);
   const wer=k&&t.codes[k.i[0]].wer, zeile=(id,i,n)=>`<button class="zeile" id="${id}">${ico(i)}<span>${esc(n)}</span></button>`;
-  $('#unten').innerHTML=`<div class="felder">${g?f('Restwert',t.rest!=null?eur.format(t.rest):'')+f('Ursprünglich',t.wert!=null&&t.wert!==t.rest?eur.format(t.wert):'')+f('PIN',t.pin):''}${f(ev?'Ort':'Ort / Gate',g?'':t.ort,'ganz')}${ev?t.bereich||t.reihe||t.platz?`<div class="drei ganz">${f('Bereich',t.bereich)+f('Reihe',t.reihe)+f('Platz',t.platz)}</div>`:'':f('Platz',t.platz)}${f('Wer kommt mit',(t.mit||[]).join(', '),'ganz')}${f('Notiz',t.notiz,'ganz txt')}${f(g?'Gutscheinnummer':'Buchungsnummer',t.nr,'ganz')}</div>
+  $('#unten').innerHTML=`<div class="felder">${g?f('Restwert',t.rest!=null?eur.format(t.rest):'')+f('Ursprünglich',t.wert!=null&&t.wert!==t.rest?eur.format(t.wert):'')+f('PIN',t.pin):''}${f(ev?'Ort':'Ort / Gate',g?'':t.ort,'ganz')}${ev?t.bereich||t.reihe||t.platz?`<div class="drei ganz">${f('Bereich',t.bereich)+f('Reihe',t.reihe)+f('Platz',t.platz)}</div>`:'':f('Platz',t.platz)}${f('Wer kommt mit',(t.mit||[]).join(', '),'ganz')}${gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',t.von===ICH?'':t.von,'ganz'):''}${f('Notiz',t.notiz,'ganz txt')}${f(g?'Gutscheinnummer':'Buchungsnummer',t.nr,'ganz')}</div>
     ${k&&!g?zeile('gib',I.qr,wer&&wer!==ich()?'Ticket an '+wer+' weitergeben':'Dieses Ticket weitergeben'):''}${t.datum&&!g?zeile('kal',I.kal,'In den Kalender'):''}
     ${(t.dateien||[]).map((d,i)=>`<button class="zeile" data-d="${i}">${ico(d.typ.startsWith('image/')?I.kamera:I.datei)}<span>${esc(d.name)}</span></button>`).join('')}`;
   $('#tat').innerHTML=`${frist?`<p class="foot" style="margin:-4px 0 14px">Original verfügbar bis ${frist.toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})}</p>`:''}
-    <div class="knoepfe">${g&&t.rest!=null&&!t.fertig?'<button class="btn" id="ein">Einlösen</button>':''}<button class="btn sec" id="fertig">${t.fertig?'Wieder aktiv':g?'Aufgebraucht':'Benutzt'}</button></div>`;
+    <div class="knoepfe">${g&&t.rest!=null&&!t.fertig?'<button class="btn" id="ein">Einlösen</button>':''}${darf(t)?`<button class="btn sec" id="fertig">${t.fertig?'Wieder aktiv':g?'Aufgebraucht':'Benutzt'}</button>`:''}</div>`;
   if(!$('.felder').children.length) $('.felder').remove();
   document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>original(t.dateien[+b.dataset.d]));
   $('#gib')&&($('#gib').onclick=()=>weitergeben(t,k)); $('#kal')&&($('#kal').onclick=()=>kalender(t));
-  $('#fertig').onclick=()=>{setze({...t,fertig:!t.fertig});if(!t.fertig)zurueck();else zeichne()};
+  $('#fertig')&&($('#fertig').onclick=()=>{setze({...t,fertig:!t.fertig});if(!t.fertig)zurueck();else zeichne()});
   $('#ein')&&($('#ein').onclick=()=>einloesen(t));
 }
 /* Mitkommende scannen den QR-Code und sehen nur dieses eine Ticket */
@@ -258,7 +323,7 @@ async function weitergeben(t,k){
   d.onclose=null; d.showModal(); $('#gNo').onclick=()=>d.close();
   $('#gLink').onclick=async()=>{try{if(navigator.share)await navigator.share({title:t.titel,url:u});else{await navigator.clipboard.writeText(u);toast('Link kopiert')}}catch(e){if(e.name!=='AbortError')toast('Teilen ging nicht.')}};
 }
-/* Kalender wie in der To-do-App: .ics oder Google Kalender */
+/* Kalender: nur als .ics-Datei (Ingos Vorgabe, kein Google Kalender) */
 const P2=n=>String(n).padStart(2,'0'), kUtc=x=>x.toISOString().replace(/[-:]|\.\d+/g,''), kTag=x=>`${x.getFullYear()}${P2(x.getMonth()+1)}${P2(x.getDate())}`;
 function kDaten(t){
   const a=t.zeit?new Date(t.datum+'T'+t.zeit):lokal(t.datum), b=new Date(a); if(t.zeit)b.setHours(b.getHours()+2);else b.setDate(b.getDate()+1);
@@ -272,10 +337,10 @@ function kIcs(t,min){
   return [...L,'END:VEVENT','END:VCALENDAR'].map(z=>{let o='',n=0;for(const c of z){const b=new TextEncoder().encode(c).length;if(n+b>73){o+='\r\n ';n=1}o+=c;n+=b}return o}).join('\r\n')+'\r\n';
 }
 function kalender(t){
-  const k=kDaten(t), d=$('#dlg'), g='https://calendar.google.com/calendar/render?'+new URLSearchParams({action:'TEMPLATE',text:t.titel,dates:k.von+'/'+k.bis,location:t.ort||'',details:k.text});
-  d.innerHTML=`<h3>In den Kalender</h3><p class="note">${esc(t.titel)} · ${dKurz(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</p><label for="kErin">Erinnerung (Kalender-Datei)</label><select id="kErin"><option value="">Keine</option><option value="60">1 Stunde vorher</option><option value="180" selected>3 Stunden vorher</option><option value="1440">1 Tag vorher</option></select>
-    <div class="knoepfe unter"><a class="btn" id="kG" href="${esc(g)}" target="_blank" rel="noopener">Google Kalender</a><button class="btn sec" id="kI">Kalender-Datei (.ics)</button><button class="btn sec" id="kNo">Schließen</button></div><p class="note" style="margin-top:12px">Für den Familienkalender diesen beim Speichern als Kalender auswählen. Titel, Ort und Namen stehen dort unverschlüsselt.</p>`;
-  d.onclose=null; d.showModal(); $('#kNo').onclick=$('#kG').onclick=()=>d.close();
+  const d=$('#dlg');
+  d.innerHTML=`<h3>In den Kalender</h3><p class="note">${esc(t.titel)} · ${dKurz(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</p><label for="kErin">Erinnerung</label><select id="kErin"><option value="">Keine</option><option value="60">1 Stunde vorher</option><option value="180" selected>3 Stunden vorher</option><option value="1440">1 Tag vorher</option></select>
+    <p class="note" style="margin-top:12px">Die ICS-Datei öffnen und den Kalender auswählen. Titel, Ort und Namen stehen dort unverschlüsselt.</p><div class="knoepfe"><button class="btn sec" id="kNo">Schließen</button><button class="btn" id="kI">ICS-Datei</button></div>`;
+  d.onclose=null; d.showModal(); $('#kNo').onclick=()=>d.close();
   $('#kI').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL(new Blob([kIcs(t,$('#kErin').value)],{type:'text/calendar'}));a.href=u;a.download=(dateiname(t.titel)||'Termin')+'.ics';a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4);d.close()};
 }
 function einloesen(t){
@@ -308,7 +373,7 @@ function gross(K,x,i){
 }
 async function original(d){
   try{
-    toast('Öffne …'); const b=await anhang(d.id); $('#toast').hidden=true;
+    toast('Öffne …'); const b=await anhang(d); $('#toast').hidden=true;
     const datei=new File([b],d.name,{type:d.typ});
     if(d.typ!=='application/pdf'&&!d.typ.startsWith('image/')) return weiter(datei);
     const v=vollAuf('<div class="seiten"></div><button class="zeile" id="wtr" style="background:#fff;color:#111">'+ico(I.teilen)+'<span>Teilen oder speichern</span></button>'), s=v.querySelector('.seiten');
@@ -381,6 +446,12 @@ function mitHtml(e){
     <div class="gastneu"><input id="gast" placeholder="Freunde und Bekannte" aria-label="Name von Freunden oder Bekannten" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button type="button" class="btn sec" id="gastOk">Dazu</button></div>
     ${n&&m.length&&n!==m.length?`<p class="note" style="margin:8px 0 0">${n} ${n===1?'Ticket':'Tickets'}, ${m.length} ${m.length===1?'Person':'Personen'}</p>`:''}`;
 }
+function sichtHtml(e){
+  if((e.von||ICH)!==ICH) return `<p class="note" style="margin:14px 0 0">Angelegt von ${esc(e.von)}, sichtbar für: ${esc(sieht(e).join(', '))}</p>`;
+  const T=e.sicht==='teilnehmer', wer=sieht(e).filter(n=>n!==ICH), ohne=wer.filter(n=>!leute[n]?.pub);
+  return `<label>Wer sieht die Tickets?</label><div class="arten event" role="group" aria-label="Wer sieht die Tickets?">${[['','Ich'],['teilnehmer','Teilnehmer']].map(([k,n])=>`<button type="button" data-si="${k}" class="${T===!!k?'on':''}" aria-pressed="${T===!!k}">${n}</button>`).join('')}</div>
+    ${T?`<p class="note" id="siNote" style="margin:8px 0 0">${wer.length?'Sichtbar für '+esc([ICH,...wer].join(', '))+'.'+(ohne.length?' '+esc(ohne.join(' und '))+(ohne.length>1?' haben':' hat')+' die App noch nicht eingerichtet und '+(ohne.length>1?'sehen':'sieht')+' die Tickets danach.':''):'Noch niemand aus der Familie ausgewählt, bis dahin nur für '+ICH+' sichtbar.'}</p>`:''}`;
+}
 const betrag=n=>n==null?'':n.toLocaleString('de-DE',{minimumFractionDigits:2,useGrouping:false});
 function formular(){
   const e=entwurf, g=e.art==='gutschein', inp=(id,l,x='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(e[id])}" autocomplete="off" ${x}></div>`;
@@ -392,7 +463,7 @@ function formular(){
     ${g?inp('nr','Gutscheinnummer'):e.art==='event'?`<div class="drei">${inp('bereich','Bereich')}${inp('reihe','Reihe')}${inp('platz','Platz')}</div>`:inp('platz','Platz')}
     <label for="notiz">Notiz</label><textarea id="notiz" rows="3">${esc(e.notiz)}</textarea>
     ${g?'':inp('nr','Buchungsnummer')}
-    ${!g&&eltern()?mitHtml(e):''}
+    ${!g&&eltern()?mitHtml(e)+sichtHtml(e):''}
     <label>${g?'Codes':'Tickets'}</label>${gruppen(e.codes).map((G,x)=>`<div class="karte">${G.map((i,j)=>{const c=e.codes[i];return `<div class="fc"><div class="bild"><img data-c="${i}" alt=""></div>${j?`<span class="note" style="flex:1;margin:0">Barcode dazu</span>`:`<div style="flex:1"><input data-l="${G}" value="${esc(c.l)}" placeholder="${g?'Bezeichnung':'Platz'}" aria-label="Platz oder Bezeichnung für Ticket ${x+1}" autocomplete="off">${!g&&e.mit?.length?`<select data-w="${G}" aria-label="Person für Ticket ${x+1}"><option value="">Für wen?</option>${e.mit.map(p=>`<option ${p===c.wer?'selected':''}>${esc(p)}</option>`).join('')}</select>`:''}</div>`}<button type="button" class="ib" style="background:none;color:var(--mute)" data-cx="${i}" aria-label="Code entfernen">${ico(I.weg,22)}</button></div>`}).join('')}</div>`).join('')}
     <button type="button" class="btn sec" id="cneu" style="width:100%">Code eintippen</button>
     <label>Originale</label>${[...e.dateien.map((d,i)=>['d'+i,d.name]),...e.anh.map((d,i)=>['a'+i,d.name])].map(([k,n])=>`<div class="fc"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(n)}</span><button type="button" class="ib" style="background:none;color:var(--mute)" data-dx="${k}" aria-label="Datei entfernen">${ico(I.weg,22)}</button></div>`).join('')}
@@ -407,9 +478,10 @@ function formular(){
   document.querySelectorAll('[data-dx]').forEach(b=>b.onclick=()=>{uebernimm();const k=b.dataset.dx,i=+k.slice(1);if(k[0]==='a')e.anh.splice(i,1);else e.raus.push(...e.dateien.splice(i,1).map(x=>x.id));formular()});
   const mitNeu=f=>{uebernimm();f(e.mit=[...(e.mit||[])]);verteile(e);const y=scrollY;formular();scrollTo(0,y)};
   document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>mitNeu(m=>{const p=b.dataset.p,i=m.indexOf(p);if(i<0)m.push(p);else m.splice(i,1)}));
+  document.querySelectorAll('[data-si]').forEach(b=>b.onclick=()=>{e.sicht=b.dataset.si;neuZ()});
   if($('#gast')){const los=()=>{const p=$('#gast').value.split(',').map(x=>x.replace(/\s+/g,' ').trim().slice(0,40)).filter(Boolean);if(!p.length)return;mitNeu(m=>{for(const x of p)if(!m.includes(x))m.push(x)});$('#gast').focus({preventScroll:true})};$('#gastOk').onclick=los;$('#gast').onkeydown=x=>{if(x.key==='Enter'){x.preventDefault();los()}}}
   $('#dneu').onclick=()=>$('#pick').click(); $('#cneu').onclick=()=>codeTippen(neuZ);
-  $('#loe')&&($('#loe').onclick=async()=>{if(!await frage('Endgültig löschen?',e.titel,'Löschen'))return;const t=finde(e.id);
+  $('#loe')&&($('#loe').onclick=async()=>{const t=finde(e.id);if(!t||!await frage('Endgültig löschen?',e.titel+(gt(t)?' wird für alle gelöscht, die es sehen.':''),'Löschen'))return;if(gt(t))wegG.push(t.id);
     weg.push(...(t.dateien||[]).map(d=>d.id));for(const d of t.dateien||[])await del('f:'+d.id);
     entwurf=null;setze({id:e.id,del:true});history.go(-Math.min(tief,2));toast('Gelöscht')});
   $('#f').onsubmit=ev=>{ev.preventDefault();speichern()};
@@ -430,20 +502,24 @@ async function speichern(){
   if(e.art==='gutschein'){
     const w=zahl(e.wertTxt??betrag(e.wert)), r=zahl(e.restTxt??betrag(e.rest));
     if(Number.isNaN(w)||Number.isNaN(r)){err('Bitte beim Wert nur einen Betrag eingeben, zum Beispiel 25,00.');return}
-    e.wert=w; e.rest=r??w; e.zeit=e.ort=e.bereich=e.reihe=e.platz='';e.mit=[];for(const c of e.codes)delete c.wer;
+    e.wert=w; e.rest=r??w; e.zeit=e.ort=e.bereich=e.reihe=e.platz='';e.mit=[];e.sicht='';for(const c of e.codes)delete c.wer;
   }else{
     e.wert=e.rest=null;e.pin='';
     if(e.art!=='event'){e.platz=[e.bereich,e.reihe&&'Reihe '+e.reihe,e.platz].filter(Boolean).join(', ');e.bereich=e.reihe=''}
   }
   const b=$('#f button[type=submit]'); b.disabled=true;
   try{
-    for(const a of e.anh){await put('f:'+a.id,await Krypto.zu(key,'dateien/'+a.id+'.enc',a.bytes));up.push(a.id);e.dateien.push({id:a.id,name:a.name,typ:a.typ,gr:a.bytes.length})}
-    e.anh=[]; for(const id of e.raus){weg.push(id);up=up.filter(x=>x!==id);await del('f:'+id)}
+    e.von=e.von||ICH; if(!sieht(e).some(n=>n!==e.von)) e.sicht='';
+    // ältere Originale hängen am eigenen Hauptschlüssel, den andere nicht haben: neu verschlüsseln
+    if(gt(e)) for(const d of e.dateien.filter(d=>!d.k)){e.anh.push({...d,id:Krypto.id(),bytes:await anhang(d)});e.raus.push(d.id);e.dateien=e.dateien.filter(x=>x!==d)}
+    for(const a of [...e.anh]){const k=Krypto.neuerSchluessel();await put('f:'+a.id,await Krypto.zu(await Krypto.schluessel(k),'dateien/'+a.id+'.enc',a.bytes));up.push(a.id);e.dateien.push({id:a.id,name:a.name,typ:a.typ,gr:a.bytes.length,k});e.anh=e.anh.filter(x=>x!==a)}
+    for(const id of e.raus){weg.push(id);up=up.filter(x=>x!==id);await del('f:'+id)}
     const {neu:n,anh,raus,wertTxt,restTxt,kal,...t}=e;
+    const war=items.find(x=>x.id===t.id); if(war&&gt(war)&&!gt(t)) wegG.push(t.id); if(gt(t)) wegG=wegG.filter(x=>x!==t.id);
     entwurf=null; setze(t); navigator.storage?.persist?.().catch(()=>{});
     if(n){ersetze('#t-'+t.id);zeichne()}else zurueck();
     if(kal&&t.art!=='gutschein'){if(t.datum)kalender(t);else toast('Ohne Datum kein Kalendereintrag.')}
-  }catch(x){b.disabled=false;err('Speichern auf dem Gerät ging nicht: '+x.message)}
+  }catch(x){b.disabled=false;err(x.status===0?'Ohne Netz lässt sich das Original gerade nicht umschlüsseln. Bitte später noch einmal speichern.':'Speichern ging nicht: '+x.message)}
 }
 
 /* ---------- Zugang und Einstellungen ---------- */
@@ -456,7 +532,7 @@ function zugang(){
     return;
   }
   const neu=phase==='neu';
-  m.innerHTML=`<div class="eng"><form class="card" id="z"><p class="note">${neu?'Mit diesem Passwort werden alle Tickets verschlüsselt. Es lässt sich nicht zurücksetzen: Ohne Passwort sind die Daten verloren. Am besten gleich im Passwort-Manager ablegen.':'Passwort eingeben, um die Tickets auf diesem Gerät zu entsperren.'}</p>
+  m.innerHTML=`<div class="eng"><form class="card" id="z">${ich()?`<h2>Tickets von ${ICH}</h2>`:''}<p class="note">${neu?'Mit diesem Passwort werden alle Tickets verschlüsselt. Es lässt sich nicht zurücksetzen: Ohne Passwort sind die Daten verloren. Am besten gleich im Passwort-Manager ablegen.':'Passwort eingeben, um die Tickets auf diesem Gerät zu entsperren.'}</p>
     <input type="text" name="username" value="Tickets" autocomplete="username" hidden><label for="p1">Passwort</label><input id="p1" type="password" autocomplete="${neu?'new':'current'}-password">
     ${neu?'<label for="p2">Passwort wiederholen</label><input id="p2" type="password" autocomplete="new-password">':''}<p class="err" id="zErr" role="alert"></p><div class="knoepfe" style="margin-top:14px"><button class="btn">${neu?'Einrichten':'Entsperren'}</button></div></form></div>`;
   $('#p1').focus();
@@ -465,44 +541,48 @@ function zugang(){
     b.disabled=true;
     try{
       if(neu){const n=await Krypto.neu(p);
-        try{await lege('tresor.json',new TextEncoder().encode(JSON.stringify(n.tresor,null,1)+'\n'))}catch(x){if([409,422].includes(x.status)){start();return}throw x} // inzwischen auf einem anderen Gerät eingerichtet
+        try{await lege(TRESOR,new TextEncoder().encode(JSON.stringify(n.tresor,null,1)+'\n'))}catch(x){if([409,422].includes(x.status)){start();return}throw x} // inzwischen auf einem anderen Gerät eingerichtet
         tresor=n.tresor;key=n.key}
       else key=await Krypto.oeffnen(tresor,p);
-      await put('tresor',tresor); await put('key',key); await oeffne();
+      await put('tresor',tresor); await put('bereich',P); await put('key',key); await oeffne();
     }catch(x){err(x.message)}
   };
 }
 async function oeffne(){
-  const b=await get('index'); items=[]; up=await get('up')||[]; weg=await get('weg')||[];
+  const b=await get('index'); items=[]; up=await get('up')||[]; weg=await get('weg')||[]; gs=await get('gs')||{}; leute=await get('leute')||{}; wegG=await get('wegG')||[]; paar=await get('paar')||null;
   if(b) try{items=await Krypto.aufJson(key,INDEX,b)}catch{}
   phase='offen'; zeichne(); abgleich(); teilen();
 }
 async function start(){
+  // Gerät gehört jetzt einer anderen Person: deren Bereich hat einen anderen Schlüssel
+  if(await get('key')&&(await get('bereich')??'')!==P) await kv('readwrite',s=>s.clear());
   key=await get('key')||null; tresor=await get('tresor')||null;
   if(key) return oeffne();
   if(!cfg){phase='token';return zeichne()}
-  try{const r=await lade('tresor.json');tresor=r?JSON.parse(new TextDecoder().decode(r.bytes)):null;phase=r?'pw':'neu'}
+  try{const r=await lade(TRESOR);tresor=r?JSON.parse(new TextDecoder().decode(r.bytes)):null;phase=r?'pw':'neu'}
   catch(e){if(tresor&&e.status===0)phase='pw';else{phase='token';fehler=e.message}}
   zeichne();
 }
-async function sperren(){key=null;items=[];entwurf=null;await kette.catch(()=>{});await del('key');ersetze(location.pathname,0);phase='start';start()}
+async function sperren(){key=null;items=[];entwurf=null;await kette.catch(()=>{});await del('key');await del('paar');paar=null;ersetze(location.pathname,0);phase='start';start()}
 function info(){
   const th=localStorage.getItem(THEME)||'auto', akt=items.filter(t=>!t.del);
   $('#main').innerHTML=`<div class="eng"><div class="card"><h2>Design</h2><div class="arten sonst">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,n])=>`<button data-th="${k}" class="${k===th?'on':''}" aria-pressed="${k===th}">${n}</button>`).join('')}</div>
       <div class="farbwahl"><div class="frad" id="rad" role="slider" tabindex="0" aria-label="Farbe wählen: Richtung ist der Farbton, Abstand zur Mitte die Kräftigkeit" aria-valuemin="0" aria-valuemax="359"><span class="knob" id="knob"></span></div>
         <div><p class="note">Tippen oder ziehen: außen kräftig, zur Mitte hin grau.</p><button class="btn sec" id="std">Standard (Violett)</button></div></div></div>
     <div class="card"><h2>Hinzufügen</h2><p class="note" style="margin:0 4px">Mit + oben rechts, oder auf Android direkt aus Mail, Browser und Galerie: „Teilen“ und dann „Tickets“. Alle Tickets einer Veranstaltung nacheinander scannen, dann „Fertig“. Beim Einlass ein Ticket antippen und zur Seite wischen.</p></div>
+    ${ELTERN.includes(ICH)&&eltern()?`<div class="card"><h2>Familie</h2>${FAMILIE.filter(n=>n!==ICH).map(n=>`<div class="fc"><span style="flex:1">${n}</span>${leute[n]?.neu?`<button class="btn sec" data-neu="${n}">Neuen Schlüssel prüfen</button>`:`<span class="note" style="margin:0">${leute[n]?.pub?'eingerichtet':'noch nicht eingerichtet'}</span>`}</div>`).join('')}<p class="note" style="margin:10px 4px 0">Jede Person hat einen eigenen Bereich mit eigenem Passwort. Andere sehen ein Ticket nur, wenn es für Teilnehmer sichtbar ist und sie mitkommen.</p></div>`:''}
     <div class="card"><h2>Sicherheit</h2><p class="note" style="margin:0 4px 14px">Titel, Codes und Originale werden auf dem Gerät mit AES-256 verschlüsselt. Im Repository „${esc(cfg.repo)}“ liegen nur unlesbare Dateien. Dieses Gerät bleibt entsperrt, bis es hier gesperrt wird. Originale von Events werden nach dem Tag nach dem Event gelöscht.</p>
       <div class="knoepfe unter"><button class="btn sec" id="sp">Jetzt sperren</button><button class="btn sec" id="pw">Passwort ändern</button><button class="btn sec" id="tk">GitHub-Schlüssel ändern</button></div></div>
     <p class="foot">${akt.length} ${akt.length===1?'Eintrag':'Einträge'}${up.length?', '+up.length+' Dateien warten auf Netz':''}<br><br>Erstellt von Ingo mit Claude</p></div>`;
   document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{localStorage.setItem(THEME,b.dataset.th);thema(b.dataset.th);info()});
   farbrad();
+  document.querySelectorAll('[data-neu]').forEach(b=>b.onclick=async()=>{const n=b.dataset.neu;if(await frage('Neuer Schlüssel von '+n,'Hat '+n+' die App neu eingerichtet? Nur dann bestätigen, sonst könnte jemand anderes die Tickets lesen.','Bestätigen')){leute[n]={sha:leute[n].sha,pub:leute[n].neu};await sichere();info();abgleich()}});
   $('#sp').onclick=sperren;
   $('#tk').onclick=()=>{const d=$('#dlg');d.innerHTML=`<h3>GitHub-Schlüssel</h3><label for="nt">Neuer Schlüssel</label><input id="nt" type="password" autocomplete="off" placeholder="github_pat_…"><div class="knoepfe"><button class="btn sec" id="tNo">Abbrechen</button><button class="btn" id="tOk">Speichern</button></div>`;d.onclose=null;d.showModal();$('#tNo').onclick=()=>d.close();
     $('#tOk').onclick=()=>{const t=$('#nt').value.replace(/[\s"'„“]/g,'');if(!t)return;cfg={...cfg,token:t};localStorage.setItem(LS,JSON.stringify(cfg));d.close();zurueck();abgleich()}};
   $('#pw').onclick=()=>{const d=$('#dlg');d.innerHTML=`<h3>Passwort ändern</h3><label for="a0">Bisheriges Passwort</label><input id="a0" type="password" autocomplete="current-password"><label for="a1">Neues Passwort</label><input id="a1" type="password" autocomplete="new-password"><label for="a2">Neues Passwort wiederholen</label><input id="a2" type="password" autocomplete="new-password"><p class="err" id="aErr"></p><div class="knoepfe"><button class="btn sec" id="aNo">Abbrechen</button><button class="btn" id="aOk">Ändern</button></div>`;d.onclose=null;d.showModal();$('#aNo').onclick=()=>d.close();
     $('#aOk').onclick=async()=>{const b=$('#aOk'),err=s=>{$('#aErr').textContent=s;b.disabled=false},n=$('#a1').value;if(n.length<10)return err('Bitte mindestens 10 Zeichen.');if(n!==$('#a2').value)return err('Die neuen Passwörter sind verschieden.');b.disabled=true;
-      try{const r=await lade('tresor.json');if(!r)throw new Error('tresor.json fehlt im Repository.');const t=await Krypto.wechseln(JSON.parse(new TextDecoder().decode(r.bytes)),$('#a0').value,n);await lege('tresor.json',new TextEncoder().encode(JSON.stringify(t,null,1)+'\n'),r.sha);tresor=t;await put('tresor',t);d.close();toast('Passwort geändert')}catch(x){err(x.message)}}};
+      try{const r=await lade(TRESOR);if(!r)throw new Error('tresor.json fehlt im Repository.');const t=await Krypto.wechseln(JSON.parse(new TextDecoder().decode(r.bytes)),$('#a0').value,n);await lege(TRESOR,new TextEncoder().encode(JSON.stringify(t,null,1)+'\n'),r.sha);tresor=t;await put('tresor',t);d.close();toast('Passwort geändert')}catch(x){err(x.message)}}};
 }
 
 function farbrad(){

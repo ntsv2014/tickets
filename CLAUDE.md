@@ -10,3 +10,8 @@
 - App-Farbe: Farbkreis wie in School Desk (Repo `klassenarbeiten`), `localStorage` `tickets.farbe`; reist als verborgener Eintrag `{id:"farbe-<Name>",del:true,farbe}` verschlüsselt mit.
 - Mitkommende: `t.mit` (Namen), `c.wer` und `c.l` (Person, Platz) je Code; QR-Code und Strichcode eines Tickets teilen sich `c.g`. „Wer kommt mit?“ nur auf Geräten der Eltern (`eltern()`, Name aus `einkauf.cfg`).
 - Weitergabe: `gast.html` zeigt genau ein Ticket, das gepackt hinter dem `#` der Adresse steht (`weitergabe.js`). Format mit Versionsnummer, verteilte Links müssen weiter funktionieren. Nichts davon an einen Server senden.
+- Bereiche: Jede Person hat Passwort und Hauptschlüssel für sich. Ingo liegt im Hauptordner (`tresor.json`, `index.enc`), die anderen unter `personen/<Name>/`. `ICH` und `P` kommen aus dem Namen in `einkauf.cfg`.
+- Sichtbarkeit: `t.sicht` leer = nur wer den Eintrag angelegt hat (`t.von`), `teilnehmer` = auch Mitkommende aus der Familie. Geteiltes liegt in `geteilt/<id>.json`, je Empfänger über ECDH verschlüsselt (`Krypto.teilZu/teilAuf`), öffentliche Schlüssel in `schluessel/<Name>.json`. Im eigenen `index.enc` steht dafür nur ein Vermerk `{id,del,geteilt,upd}`. Ändern dürfen Eltern und wer es angelegt hat (`darf`).
+- Geänderte öffentliche Schlüssel gelten erst nach Bestätigung unter ⓘ (`leute[n].neu`), nie still übernehmen.
+- Neue Originale haben einen eigenen Schlüssel `d.k` im Eintrag, ältere hängen am Hauptschlüssel und werden beim Teilen neu verschlüsselt.
+- Kalender nur als ICS-Datei, kein Google Kalender (Ingos Vorgabe).

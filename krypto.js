@@ -23,7 +23,28 @@ const Krypto=(()=>{
   }
   // auf dem Gerät liegt der Schlüssel nicht auslesbar (extractable: false)
   const key=raw=>S.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+  /* Teilen: Der Inhalt hat einen zufälligen Schlüssel. Der liegt je Empfänger einmal bei, verschlüsselt über
+     ECDH (P-256) mit einem Einmal-Schlüsselpaar und HKDF. Für wen, steht nicht lesbar in der Datei. */
+  const EC={name:'ECDH',namedCurve:'P-256'};
+  const oeffentlich=b=>S.importKey('raw',unb64(b),EC,false,[]);
+  const gemeinsam=async(priv,pub,pfad)=>S.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:enc.encode('tickets-geteilt-v1 '+pfad)},
+    await S.importKey('raw',await S.deriveBits({name:'ECDH',public:pub},priv,256),'HKDF',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   return {
+    oeffentlich,
+    async paar(){const p=await S.generateKey(EC,true,['deriveBits']);return {pub:b64(new Uint8Array(await S.exportKey('raw',p.publicKey))),privat:new Uint8Array(await S.exportKey('pkcs8',p.privateKey))}},
+    privat:b=>S.importKey('pkcs8',b,EC,false,['deriveBits']),
+    neuerSchluessel:()=>b64(rnd(32)), schluessel:s=>key(unb64(s)),
+    async teilZu(pubs,pfad,o){
+      const p=await S.generateKey(EC,false,['deriveBits']), raw=rnd(32), fuer=[];
+      for(const x of pubs) fuer.push(b64(await this.zu(await gemeinsam(p.privateKey,await oeffentlich(x),pfad),pfad,raw)));
+      return {v:1,ein:b64(new Uint8Array(await S.exportKey('raw',p.publicKey))),fuer:fuer.sort(),daten:b64(await this.zuJson(await key(raw),pfad,o))};
+    },
+    async teilAuf(priv,pfad,j){
+      if(j.v!==1) throw new Error('Format');
+      const g=await gemeinsam(priv,await oeffentlich(j.ein),pfad);
+      for(const x of j.fuer){let raw;try{raw=await this.auf(g,pfad,unb64(x))}catch{continue}return this.aufJson(await key(raw),pfad,unb64(j.daten))}
+      throw new Error('nicht für mich');
+    },
     b64,unb64,id:()=>[...rnd(12)].map(x=>x.toString(16).padStart(2,'0')).join(''),
     async neu(pw){const raw=rnd(32);return {tresor:await huelle(raw,pw),key:await key(raw)}},
     async oeffnen(t,pw){return key(await roh(t,pw))},
