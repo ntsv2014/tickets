@@ -18,15 +18,16 @@ const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{retu
 // „Wer kommt mit?“ fragen nur die Geräte der Eltern; den Namen kennt die Einkaufsliste
 const FAMILIE=['Barbara','Ingo','Jette','Johannes'], ELTERN=['Barbara','Ingo'];
 const ich=()=>read('einkauf.cfg')?.name||'', eltern=()=>!FAMILIE.includes(ich())||ELTERN.includes(ich());
-/* Jede Person hat einen eigenen Bereich mit eigenem Passwort. Ingos liegt seit der ersten Fassung im Hauptordner.
-   ICH und P gelten bis zum nächsten Laden der Seite. */
-const ICH=FAMILIE.includes(ich())?ich():'Ingo', P=ICH==='Ingo'?'':'personen/'+ICH+'/', INDEX=P+'index.enc', TRESOR=P+'tresor.json';
-/* Sichtbarkeit: ohne Angabe sieht nur, wer den Eintrag angelegt hat, das Ticket; „teilnehmer“ liegt für alle
-   Mitkommenden aus der Familie einzeln verschlüsselt in geteilt/<id>.json. Ändern dürfen es nur die Eltern und wer es angelegt hat. */
-const gt=t=>t.sicht==='teilnehmer'&&!t.del, sieht=t=>FAMILIE.filter(n=>n===(t.von||ICH)||t.mit?.includes(n)), darf=t=>!gt(t)||t.von===ICH||ELTERN.includes(ICH);
+/* Alle Geräte der Familie haben denselben Schlüssel und denselben Bestand. ICH gilt bis zum nächsten Laden der Seite. */
+const ICH=FAMILIE.includes(ich())?ich():'Ingo', INDEX='index.enc', TRESOR='tresor.json';
+/* „Wer sieht die Tickets?“ hält nur die Liste übersichtlich, es ist kein Schutz vor den anderen in der Familie: ohne Angabe
+   zeigt die App den Eintrag nur dem, der ihn angelegt hat (t.von, ohne Angabe Ingo), bei „teilnehmer“ auch den Mitkommenden.
+   Geteiltes ändern die Eltern und wer es angelegt hat. */
+const gt=t=>t.sicht==='teilnehmer'&&!t.del, von=t=>t.von||'Ingo', sieht=t=>FAMILIE.filter(n=>n===von(t)||t.mit?.includes(n)),
+  meins=t=>!t.del&&(von(t)===ICH||(gt(t)&&sieht(t).includes(ICH))), darf=t=>von(t)===ICH||ELTERN.includes(ICH);
 const FILTER=[['alle','Alle'],['tickets','Tickets'],['gutschein','Gutscheine']];
 
-/* ---------- Speicher auf dem Gerät: nur Verschlüsseltes und der nicht auslesbare Schlüssel ---------- */
+/* ---------- Speicher auf dem Gerät: verschlüsselte Daten und der Familienschlüssel ---------- */
 let dbp=null;
 const db=()=>dbp??=new Promise((ok,no)=>{const r=indexedDB.open('tickets',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const kv=(mode,f)=>db().then(d=>new Promise((ok,no)=>{const t=d.transaction('kv',mode),r=f(t.objectStore('kv'));t.oncomplete=()=>ok(r?.result);t.onerror=t.onabort=()=>no(t.error)}));
@@ -36,7 +37,7 @@ let cfg=read(LS);
 // Alle Apps unter ntsv2014.github.io teilen sich den Speicher: Schlüssel der Einkaufsliste übernehmen
 const shopKey=()=>read('einkauf.cfg')?.token||'';
 if(!cfg&&shopKey()){cfg={owner:'ntsv2014',repo:'tickets-daten',token:shopKey()};localStorage.setItem(LS,JSON.stringify(cfg))}
-let key=null, tresor=null, items=[], up=[], weg=[], paar=null, leute={}, gs={}, wegG=[], filter='alle', entwurf=null, geteilt=[], fehler='', laeuft=false, nochmal=false, phase='start', gezeigt='';
+let key=null, tresor=null, items=[], up=[], weg=[], roh=null, neuerRoh=null, filter='alle', entwurf=null, geteilt=[], fehler='', laeuft=false, nochmal=false, phase='start', gezeigt='';
 
 /* App-Farbe über den Farbkreis (wie in School Desk): „hs:<Farbton>,<Kräftigkeit 0–100>“, leer = Violett.
    Die Farben der Ticketarten bleiben, damit man sie weiter unterscheidet. */
@@ -78,136 +79,100 @@ const lege=(pfad,bytes,sha)=>gh('/contents/'+pfad,{method:'PUT',body:JSON.string
 /* ---------- Abgleich: je Eintrag gewinnt die neuere Fassung ---------- */
 function mische(a,b){const m=new Map(a.map(x=>[x.id,x]));for(const y of b){const x=m.get(y.id);if(!x||y.upd>x.upd)m.set(y.id,y)}return [...m.values()]}
 let kette=Promise.resolve();
-const sichere=()=>kette=kette.catch(()=>{}).then(async()=>{if(!key)return;await put('index',await Krypto.zuJson(key,INDEX,items));await put('up',up);await put('weg',weg);await put('gs',gs);await put('leute',leute);await put('wegG',wegG)});
+const sichere=()=>kette=kette.catch(()=>{}).then(async()=>{if(!key)return;await put('index',await Krypto.zuJson(key,INDEX,items));await put('up',up);await put('weg',weg)});
 // Die Farbe gilt auf allen Geräten einer Person: Sie reist verschlüsselt mit, als Eintrag, den die Liste nie zeigt (del)
 const FID='farbe'+(ich()?'-'+ich():''); // jede Person hat ihre eigene
 function farbeMerken(){const w=localStorage.getItem(FARBE)||'';if((items.find(x=>x.id===FID)?.farbe||'')!==w)setze({id:FID,del:true,farbe:w})}
 function farbeHolen(){const t=items.find(x=>x.id===FID);if(!t||t.farbe===(localStorage.getItem(FARBE)||'')||zieht)return;localStorage.setItem(FARBE,t.farbe);thema(localStorage.getItem(THEME)||'auto')}
 let zieht=false;
-/* ---------- Teilen in der Familie ----------
-   schluessel/<Name>.json: öffentlicher Schlüssel, dazu der private, verschlüsselt mit dem eigenen Hauptschlüssel.
-   leute[Name]={sha,pub,neu}: „neu“ ist ein geänderter Schlüssel, der erst nach Bestätigung unter ⓘ gilt, sonst könnte
-   sich jemand mit Schreibrecht unbemerkt als andere Person ausgeben.
-   gs[id]={sha,upd,fuer}: zuletzt gesehener Stand von geteilt/<id>.json */
-async function ordner(pfad){try{return (await (await gh('/contents/'+pfad)).json()).filter(f=>f.type==='file'&&f.name.endsWith('.json'))}catch(e){if(e.status!==404) throw e;await gh('');return []}}
-/* Zurücksetzen durch Ingo: Im tresor.json der anderen liegt ihr Hauptschlüssel unter „notfall“ zusätzlich für Ingos
-   Schlüssel verschlüsselt. Ein neues Passwort ändert nur die Hülle, alle Tickets und offenen Geräte bleiben. */
-const VERWALTER='Ingo';
-const tresorText=t=>new TextEncoder().encode(JSON.stringify(t,null,1)+'\n');
-async function ingosSchluessel(){
-  if(leute[VERWALTER]?.pub) return leute[VERWALTER].pub;
-  const r=await lade('schluessel/'+VERWALTER+'.json'); return r?JSON.parse(text(r.bytes)).pub:'';
+/* ---------- Familienschlüssel ----------
+   tresor.json Fassung 2: {v:2, probe, kal}. „probe“ zeigt, ob ein Schlüssel passt. „kal“ ist der Familienschlüssel,
+   verschlüsselt mit dem Kalender-Schlüssel aus School Desk (ka.kalkey, liegt im selben Browser): So richten sich Geräte
+   selbst ein. Verschlüsselt wird nie direkt mit dem Kalender-Schlüssel, er darf sich also ändern.
+   Fassung 1 hatte den Schlüssel hinter Ingos Passwort; die Daten sind dieselben. */
+const text=b=>new TextDecoder().decode(b), tresorText=t=>new TextEncoder().encode(JSON.stringify(t,null,1)+'\n');
+const kalKey=()=>{try{const b=Krypto.unb64((localStorage.getItem('ka.kalkey')||'').trim().replace(/-/g,'+').replace(/_/g,'/'));return b.length===32?b:null}catch{return null}};
+const alsText=b=>Krypto.b64(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function ausText(s){ // Schlüssel oder ganzer Link
+  const m=/#fs=([\w-]{43})(?![\w-])/.exec(s)||/^\s*([\w-]{43})\s*$/.exec(s); return m?Krypto.unb64(m[1].replace(/-/g,'+').replace(/_/g,'/')):null;
 }
-async function mitNotfall(t,raw){
-  if(ICH===VERWALTER) return t;
-  const pub=await ingosSchluessel(); if(!pub) throw new Error(VERWALTER+' muss die App zuerst einmal öffnen. Danach geht es hier weiter.');
-  return {...t,notfall:{an:pub,...await Krypto.teilZu([pub],TRESOR,{raw:Krypto.b64(raw)})}};
+async function holeTresor(){const r=await lade(TRESOR);return r?{t:JSON.parse(text(r.bytes)),sha:r.sha}:null}
+async function passt(raw,t){try{return (await Krypto.aufJson(await Krypto.schluessel(raw),'probe',Krypto.unb64(t.probe))).ok===1}catch{return false}}
+async function ausKalender(t){const k=kalKey();if(k&&t?.kal) try{const raw=await Krypto.auf(await Krypto.ausKalender(k),'familie',Krypto.unb64(t.kal));if(await passt(raw,t)) return raw}catch{}return null}
+async function neuerTresor(raw){
+  const k=kalKey(); return {v:2,probe:Krypto.b64(await Krypto.zuJson(await Krypto.schluessel(raw),'probe',{ok:1})),...(k?{kal:Krypto.b64(await Krypto.zu(await Krypto.ausKalender(k),'familie',raw))}:{})};
 }
-async function zuruecksetzen(n){
-  const pfad='personen/'+n+'/tresor.json', d=$('#dlg');
-  if(!await frage('Passwort von '+n+' zurücksetzen?','Das bisherige Passwort gilt dann nicht mehr. Alle Tickets bleiben erhalten.','Zurücksetzen')) return;
-  try{
-    const r=await lade(pfad), t=r&&JSON.parse(text(r.bytes)); let raw=null;
-    if(t?.notfall) try{raw=Krypto.unb64((await Krypto.teilAuf(paar,pfad,t.notfall)).raw)}catch{}
-    if(!raw) throw new Error('Das geht noch nicht: '+n+' muss die App einmal mit dem bisherigen Passwort entsperren.');
-    const pw=Krypto.einmal();
-    await lege(pfad,tresorText({...await Krypto.huelle(raw,pw),notfall:t.notfall,einmal:true}),r.sha);
-    d.innerHTML=`<h3>Einmal-Passwort für ${n}</h3><p class="einmal" id="einmal">${pw}</p><p class="note">Damit entsperrt ${n} die App und legt gleich ein neues Passwort fest. Es wird nur jetzt angezeigt.</p><div class="knoepfe"><button class="btn sec" id="ekop">Kopieren</button><button class="btn" id="eok">Fertig</button></div>`;
-    d.onclose=null; d.showModal(); $('#eok').onclick=()=>d.close();
-    $('#ekop').onclick=()=>navigator.clipboard.writeText(pw).then(()=>toast('Kopiert'),()=>toast('Kopieren ging nicht.'));
-  }catch(e){toast(e.message)}
+async function nimm(raw,t){roh=raw;tresor=t;key=await Krypto.schluessel(raw);await put('tresor',t);await put('roh',raw);await put('key',key)}
+// Fassung 1 auf 2: gleicher Schlüssel, nur das Passwort entfällt
+async function umstellen(pw){
+  const a=await holeTresor(); if(!a) throw new Error('tresor.json fehlt im Repository.');
+  if(a.t.v===2) throw new Error('Schon auf einem anderen Gerät umgestellt. Bitte die App neu öffnen.');
+  const raw=await Krypto.roh(a.t,pw), t=await neuerTresor(raw); await lege(TRESOR,tresorText(t),a.sha); await nimm(raw,t); await put('kk',alsText(kalKey()||new Uint8Array()));
 }
-const text=b=>new TextDecoder().decode(b), offenNoch=()=>{if(!key) throw new Error('')};
-async function schluesselAb(){
-  const L=await ordner('schluessel');
-  for(const f of L){
-    const n=f.name.slice(0,-5); if(!FAMILIE.includes(n)||n===ICH||leute[n]?.sha===f.sha) continue;
-    let pub; try{pub=JSON.parse(text((await lade('schluessel/'+f.name)).bytes)).pub;await Krypto.oeffentlich(pub)}catch(e){if(e.status!=null) throw e;continue}
-    const x=leute[n]; leute[n]=!x||x.pub===pub?{sha:f.sha,pub}:{sha:f.sha,pub:x.pub,neu:pub};
+async function tresorAb(){
+  if(!roh){ // Gerät aus der Zeit mit Passwort
+    const a=await holeTresor(); if(!a) return; tresor=a.t; await put('tresor',tresor);
+    const raw=await ausKalender(tresor); if(raw) await nimm(raw,tresor); return;
   }
-  const pfad='schluessel/'+ICH+'.json', da=L.find(f=>f.name===ICH+'.json');
-  if(paar&&da&&leute[ICH]?.sha===da.sha) return;
-  for(let v=0;v<3;v++){
-    const r=await lade(pfad); offenNoch();
-    if(r) try{const j=JSON.parse(text(r.bytes));paar=await Krypto.privat(await Krypto.auf(key,pfad,Krypto.unb64(j.privat)));leute[ICH]={sha:r.sha,pub:j.pub};await put('paar',paar);return}catch{}
-    const n=await Krypto.paar(), j={v:1,pub:n.pub,privat:Krypto.b64(await Krypto.zu(key,pfad,n.privat))};
-    try{await lege(pfad,new TextEncoder().encode(JSON.stringify(j,null,1)+'\n'),r?.sha)}catch(e){if(![409,422].includes(e.status)) throw e} // anderes Gerät war schneller
-  }
-  throw new Error('Der eigene Schlüssel ließ sich nicht anlegen. Bitte später noch einmal abgleichen.');
+  // neuer Kalender-Schlüssel auf Ingos Gerät: einmal nachtragen
+  const k=kalKey(), kt=k?alsText(k):''; if(ich()!=='Ingo'||!k||await get('kk')===kt) return;
+  const a=await holeTresor(); if(a?.t.v!==2||!await passt(roh,a.t)) return;
+  if(!await ausKalender(a.t)){const t=await neuerTresor(roh);await lege(TRESOR,tresorText(t),a.sha);tresor=t;await put('tresor',t)}
+  await put('kk',kt);
 }
-async function geteiltesAb(){
-  for(let v=0;v<4;v++){
-    const L=await ordner('geteilt'), da=new Set(L.map(f=>f.name.slice(0,-5)));
-    for(const f of L){
-      const id=f.name.slice(0,-5), pfad='geteilt/'+f.name; if(gs[id]?.sha===f.sha) continue;
-      const b=Krypto.unb64((await (await gh('/git/blobs/'+f.sha)).json()).content);
-      let t=null; try{t=await Krypto.teilAuf(paar,pfad,JSON.parse(text(b)));if(t.id!==id)t=null}catch{}
-      offenNoch(); const x=items.find(y=>y.id===id);
-      if(t){const {fuer,...rest}=t;gs[id]={sha:f.sha,upd:t.upd,fuer};if(!wegG.includes(id)&&(!x||x.geteilt||t.upd>x.upd)) items=items.filter(y=>y.id!==id).concat({...rest,sicht:'teilnehmer'})}
-      else{gs[id]={sha:f.sha};if(x&&gt(x)) items=items.filter(y=>y.id!==id)} // nicht (mehr) für mich
-    }
-    // im Repository gelöscht oder zurückgezogen; GitHub zeigt eben Hochgeladenes manchmal erst nach einer Weile
-    for(const id of Object.keys(gs)) if(!da.has(id)&&!(gs[id].zeit>Date.now()-6e4)){delete gs[id];items=items.filter(t=>t.id!==id||!gt(t))}
-    let nochmal=false;
-    for(const t of items.filter(t=>gt(t)&&darf(t))){
-      const N=sieht(t).filter(n=>leute[n]?.pub), fuer=N.map(n=>n+':'+leute[n].pub.slice(0,24)), g=gs[t.id], pfad='geteilt/'+t.id+'.json';
-      if(g?.upd>=t.upd&&fuer.every(x=>g.fuer.includes(x))) continue;
-      const j=await Krypto.teilZu(N.map(n=>leute[n].pub),pfad,{...t,fuer});
-      try{const a=await (await lege(pfad,new TextEncoder().encode(JSON.stringify(j)),g?.sha)).json();gs[t.id]={sha:a.content.sha,upd:t.upd,fuer,zeit:Date.now()}}
-      catch(e){if(![409,422].includes(e.status)) throw e;delete gs[t.id];nochmal=true}
-    }
-    await sichere(); if(!nochmal) return;
-  }
+function kopieDialog(titel,hinweis){
+  const d=$('#dlg'), s=alsText(roh);
+  d.innerHTML=`<h3>${titel}</h3><p class="note">${hinweis}</p><p class="einmal" id="fsText">${s}</p><div class="knoepfe"><button class="btn sec" id="fNo">Schließen</button><button class="btn" id="fKop">Kopieren</button></div>`;
+  d.onclose=null; if(!d.open) d.showModal(); $('#fNo').onclick=()=>d.close(); $('#fKop').onclick=()=>navigator.clipboard.writeText(s).then(()=>toast('Kopiert'),()=>toast('Kopieren ging nicht.'));
 }
-// Was geteilt ist, steht im eigenen Verzeichnis nur als Vermerk {id,del,geteilt,upd}, damit andere eigene Geräte die alte Fassung nicht zurückholen
-function mischeEigene(fern){
-  const lok=new Map(items.map(x=>[x.id,x]));
-  items=mische(items,fern.filter(y=>!(y.geteilt&&lok.has(y.id)&&gt(lok.get(y.id)))));
-  const nun=new Map(items.map(x=>[x.id,x]));
-  return items.filter(t=>!gt(t)).concat(fern.filter(y=>nun.has(y.id)&&gt(nun.get(y.id))).map(y=>y.geteilt?y:{id:y.id,del:true,geteilt:true,upd:nun.get(y.id).upd}));
+const KOPIE='Eine Kopie im Passwort-Manager aufbewahren. Sie wird nur gebraucht, falls einmal alle Geräte weg sind.';
+async function verbinden(){
+  const d=$('#dlg'), u=new URL('./',document.baseURI).href+'#fs='+alsText(roh), bild=await Import.bild({f:'QRCode',t:u});
+  d.innerHTML=`<h3>Weiteres Gerät verbinden</h3><img class="gibqr" alt="QR-Code mit dem Familienschlüssel" src="${bild}"><p class="note">Auf dem anderen Gerät scannen. Dort muss die Einkaufsliste im selben Browser eingerichtet sein. Der Code enthält den Schlüssel zu allen Tickets, bitte nur in der Familie verwenden.</p><div class="knoepfe"><button class="btn sec" id="gNo">Schließen</button><button class="btn" id="gLink">Link kopieren</button></div>`;
+  d.onclose=null; d.showModal(); $('#gNo').onclick=()=>d.close(); $('#gLink').onclick=()=>navigator.clipboard.writeText(u).then(()=>toast('Link kopiert'),()=>toast('Kopieren ging nicht.'));
 }
 async function abgleich(){
   if(!key||!cfg) return;
   if(laeuft){nochmal=true;return}
   laeuft=true; fehler=''; kopf();
-  const vorher=JSON.stringify(items), alterFehler=gezeigt;
+  const bild=()=>JSON.stringify([items,!!roh,tresor?.v]), vorher=bild(), alterFehler=gezeigt;
   try{
     for(const id of [...up]){
       const b=await get('f:'+id);
       if(b) try{await lege('dateien/'+id+'.enc',b)}catch(e){if(e.status!==422) throw e} // 422: liegt schon dort
       up=up.filter(x=>x!==id); await sichere();
     }
-    await schluesselAb(); await geteiltesAb();
+    await tresorAb();
     for(let v=0;;v++){
       const r=await lade(INDEX); let fern=[];
-      if(r) try{fern=await Krypto.aufJson(key,INDEX,r.bytes)}catch{throw new Error('Die Daten im Repository gehören zu einem anderen Passwort. Unter ⓘ sperren und neu entsperren.')}
+      if(r) try{fern=await Krypto.aufJson(key,INDEX,r.bytes)}catch{throw new Error('Die Daten im Repository gehören zu einem anderen Familienschlüssel.')}
       if(!key) throw new Error('');
-      mischeEigene(fern);
+      // v7 und v8 ließen für Geteiltes nur einen Vermerk stehen: übergehen, damit der ganze Eintrag wieder hochgeladen wird
+      fern=fern.filter(y=>!y.geteilt);
+      items=mische(items,fern);
       const da=new Map(fern.map(x=>[x.id,x.upd]));
       // erst nach dem Mischen: Ein auf einem anderen Gerät verschobener Termin zählt dann schon
       farbeHolen(); raeumeAuf();
-      const eigene=mischeEigene(fern);
-      if(!eigene.some(x=>!(da.get(x.id)>=x.upd))) break;
-      try{await lege(INDEX,await Krypto.zuJson(key,INDEX,eigene),r?.sha);break}
+      if(!items.some(x=>!(da.get(x.id)>=x.upd))) break;
+      try{await lege(INDEX,await Krypto.zuJson(key,INDEX,items),r?.sha);break}
       catch(e){if(![409,422].includes(e.status)||v>4) throw e} // gleichzeitig geändert: neu lesen und mischen
     }
     await sichere();
     const loesche=async pfad=>{try{const j=await (await gh('/contents/'+pfad)).json();await gh('/contents/'+pfad,{method:'DELETE',body:JSON.stringify({message:'Aktualisiert',sha:j.sha})})}catch(e){if(e.status!==404) throw e}};
-    for(const id of [...wegG]){await loesche('geteilt/'+id+'.json');delete gs[id];wegG=wegG.filter(x=>x!==id);await sichere()}
     for(const id of [...weg]){await loesche('dateien/'+id+'.enc');weg=weg.filter(x=>x!==id);await sichere()}
     vorrat();
   }catch(e){fehler=e.status===0?'offline':e.message}
   laeuft=false;
   if(nochmal){nochmal=false;return abgleich()}
   // nur neu zeichnen, wenn sich etwas geändert hat; ein offenes Formular bleibt unberührt
-  if(phase==='offen'&&!entwurf&&location.hash!=='#info'&&(vorher!==JSON.stringify(items)||(fehler!==alterFehler&&!location.hash))) zeichne(); else kopf();
+  if(phase==='offen'&&!entwurf&&location.hash!=='#info'&&(vorher!==bild()||(fehler!==alterFehler&&!location.hash))) zeichne(); else kopf();
 }
 // Originale von Events: am Tag nach dem Event noch da, danach gelöscht. Der Eintrag selbst bleibt.
 function raeumeAuf(){
   const g=new Date();g.setDate(g.getDate()-1);const gestern=g.toLocaleDateString('sv-SE');
   items=items.map(t=>{
-    if(t.del||t.art!=='event'||!t.datum||t.datum>=gestern||!t.dateien?.length||entwurf?.id===t.id||!darf(t)) return t;
-    const ids=t.dateien.map(d=>d.id); weg.push(...ids); up=up.filter(x=>!ids.includes(x)); if(gt(t)) nochmal=true;
+    if(t.del||t.art!=='event'||!t.datum||t.datum>=gestern||!t.dateien?.length||entwurf?.id===t.id) return t;
+    const ids=t.dateien.map(d=>d.id); weg.push(...ids); up=up.filter(x=>!ids.includes(x));
     return {...t,dateien:[],upd:Math.max(Date.now(),t.upd+1)};
   });
 }
@@ -215,9 +180,9 @@ function raeumeAuf(){
 async function vorrat(){
   // Kopien auf diesem Gerät löschen, die zu keinem Eintrag mehr gehören
   try{for(const k of await kv('readonly',s=>s.getAllKeys())) if(String(k).startsWith('f:')&&!up.includes(k.slice(2))&&!items.some(t=>t.dateien?.some(d=>d.id===k.slice(2)))) await del(k)}catch{}
-  try{for(const t of items) if(!t.del&&!alt(t)) for(const d of t.dateien||[]) await anhang(d,true)}catch{}
+  try{for(const t of items) if(meins(t)&&!alt(t)) for(const d of t.dateien||[]) await anhang(d,true)}catch{}
 }
-// Originale haben je einen eigenen Schlüssel (d.k), der im Eintrag steht; ältere hängen am Hauptschlüssel
+// kurze Zeit (v7, v8) hatten Originale einen eigenen Schlüssel, der im Eintrag steht
 const dKey=d=>d.k?Krypto.schluessel(d.k):key;
 async function anhang(d,nurHolen){
   const id=d.id; let b=await get('f:'+id);
@@ -233,7 +198,7 @@ const dKurz=d=>{const x=lokal(d);return x.toLocaleDateString('de-DE',{weekday:'s
 const tagJetzt=()=>new Date(Date.now()-6*36e5).toLocaleDateString('sv-SE');
 const alt=t=>!!t.fertig||(!!t.datum&&t.datum<tagJetzt());
 const relTag=d=>{const n=Math.round((lokal(d)-lokal(new Date().toLocaleDateString('sv-SE')))/864e5);return n===0?'Heute':n===1?'Morgen':n>1&&n<7?'in '+n+' Tagen':''};
-const finde=id=>{const t=items.find(x=>x.id===id&&!x.del);return t&&Felder.alt(t)};
+const finde=id=>{const t=items.find(x=>x.id===id&&meins(x));return t&&Felder.alt(t)};
 function setze(t){t.upd=Math.max(Date.now(),(items.find(x=>x.id===t.id)?.upd||0)+1);items=items.filter(x=>x.id!==t.id).concat(t);sichere().then(abgleich)}
 
 /* ---------- Oberfläche ---------- */
@@ -275,7 +240,7 @@ function zeichne(){
 }
 function liste(){
   gezeigt=fehler;
-  const da=items.filter(t=>!t.del&&(filter==='alle'||(filter==='gutschein')===(t.art==='gutschein')));
+  const da=items.filter(t=>meins(t)&&(filter==='alle'||(filter==='gutschein')===(t.art==='gutschein')));
   const s=(a,b)=>(a.datum||'9999')+(a.zeit||'99')<(b.datum||'9999')+(b.zeit||'99')?-1:1;
   const akt=da.filter(t=>!alt(t)).sort(s), alte=da.filter(alt).sort((a,b)=>s(b,a));
   const zeile=t=>{const g=t.art==='gutschein', n=t.codes?gruppen(t.codes).length:0;
@@ -285,11 +250,12 @@ function liste(){
   const T=akt.filter(t=>t.art!=='gutschein'), G=akt.filter(t=>t.art==='gutschein');
   const block=(n,l)=>l.length?(filter==='alle'?`<h2>${n}</h2>`:'')+`<div class="liste">${l.map(zeile).join('')}</div>`:'';
   $('#main').innerHTML=(fehler&&fehler!=='offline'?`<div class="hinweis" role="alert">${esc(fehler)}</div>`:'')+
+    (!roh&&tresor?.v===1?'<div class="hinweis">Ab jetzt ohne Passwort. Dafür bitte noch einmal das bisherige eingeben. Die Tickets bleiben erhalten.<br><button class="btn" id="ums" style="margin-top:10px">Umstellen</button></div>':'')+
     (geteilt.length?'<div class="hinweis">Geteilte Datei wird gelesen …</div>':'')+
     (akt.length?block('Tickets',T)+block('Gutscheine',G):`<div class="leer">${alte.length?'Nichts Aktuelles.':'Noch nichts abgelegt.'}<br><button class="btn" id="erst">Hinzufügen</button></div>`)+
     (alte.length?`<details class="alt"><summary>Vergangen und eingelöst (${alte.length})</summary><div class="liste">${alte.map(zeile).join('')}</div></details>`:'')+
     `<p class="foot" id="stand">${stand()}</p>`;
-  $('#erst')&&($('#erst').onclick=neu);
+  $('#erst')&&($('#erst').onclick=neu); $('#ums')&&($('#ums').onclick=()=>{phase='pw';zeichne()});
 }
 // Barcode und QR-Code derselben Karte stehen untereinander; jede Gruppe ist eine Seite zum Wischen
 function gruppen(cs){
@@ -304,7 +270,7 @@ async function male(el,codes){for(const im of el.querySelectorAll('img[data-c]')
 // alle Tickets derselben Veranstaltung, auch wenn sie in getrennten Einträgen liegen: [{t, i:[Codes]}]
 const norm=x=>(x||'').toLowerCase().replace(/[^\p{L}\d]/gu,'');
 function karten(t){
-  const gl=t.datum&&t.art!=='gutschein'?items.filter(x=>!x.del&&x.id!==t.id&&x.art===t.art&&x.datum===t.datum&&norm(x.titel)===norm(t.titel)&&(!x.zeit||!t.zeit||x.zeit===t.zeit)&&!x.fertig===!t.fertig).map(Felder.alt):[];
+  const gl=t.datum&&t.art!=='gutschein'?items.filter(x=>meins(x)&&x.id!==t.id&&x.art===t.art&&x.datum===t.datum&&norm(x.titel)===norm(t.titel)&&(!x.zeit||!t.zeit||x.zeit===t.zeit)&&!x.fertig===!t.fertig).map(Felder.alt):[];
   return [t,...gl].sort((a,b)=>a.id<b.id?-1:1).flatMap(x=>gruppen(x.codes||[]).map(i=>({t:x,i})));
 }
 const werHtml=c=>c.wer?`<div class="wer">${esc(c.wer)}</div>`:'';
@@ -329,7 +295,7 @@ function einzelheiten(t,k){
   const g=t.art==='gutschein', ev=t.art==='event', f=(l,v,c='')=>v||v===0?`<div class="${c}"><span>${l}</span><b>${esc(v)}</b></div>`:'';
   const frist=ev&&t.datum&&t.dateien?.length?lokal(t.datum):null; frist?.setDate(frist.getDate()+1);
   const wer=k&&t.codes[k.i[0]].wer, zeile=(id,i,n)=>`<button class="zeile" id="${id}">${ico(i)}<span>${esc(n)}</span></button>`;
-  $('#unten').innerHTML=`<div class="felder">${g?f('Restwert',t.rest!=null?eur.format(t.rest):'')+f('Ursprünglich',t.wert!=null&&t.wert!==t.rest?eur.format(t.wert):'')+f('PIN',t.pin):''}${f(ev?'Ort':'Ort / Gate',g?'':t.ort,'ganz')}${ev?t.bereich||t.reihe||t.platz?`<div class="drei ganz">${f('Bereich',t.bereich)+f('Reihe',t.reihe)+f('Platz',t.platz)}</div>`:'':f('Platz',t.platz)}${f('Wer kommt mit',(t.mit||[]).join(', '),'ganz')}${gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',t.von===ICH?'':t.von,'ganz'):''}${f('Notiz',t.notiz,'ganz txt')}${f(g?'Gutscheinnummer':'Buchungsnummer',t.nr,'ganz')}</div>
+  $('#unten').innerHTML=`<div class="felder">${g?f('Restwert',t.rest!=null?eur.format(t.rest):'')+f('Ursprünglich',t.wert!=null&&t.wert!==t.rest?eur.format(t.wert):'')+f('PIN',t.pin):''}${f(ev?'Ort':'Ort / Gate',g?'':t.ort,'ganz')}${ev?t.bereich||t.reihe||t.platz?`<div class="drei ganz">${f('Bereich',t.bereich)+f('Reihe',t.reihe)+f('Platz',t.platz)}</div>`:'':f('Platz',t.platz)}${f('Wer kommt mit',(t.mit||[]).join(', '),'ganz')}${gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):''}${f('Notiz',t.notiz,'ganz txt')}${f(g?'Gutscheinnummer':'Buchungsnummer',t.nr,'ganz')}</div>
     ${k&&!g?zeile('gib',I.qr,wer&&wer!==ich()?'Ticket an '+wer+' weitergeben':'Dieses Ticket weitergeben'):''}${t.datum&&!g?zeile('kal',I.kal,'In den Kalender'):''}
     ${(t.dateien||[]).map((d,i)=>`<button class="zeile" data-d="${i}">${ico(d.typ.startsWith('image/')?I.kamera:I.datei)}<span>${esc(d.name)}</span></button>`).join('')}`;
   $('#tat').innerHTML=`${frist?`<p class="foot" style="margin:-4px 0 14px">Original verfügbar bis ${frist.toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})}</p>`:''}
@@ -414,7 +380,7 @@ async function weiter(f){
 }
 
 /* ---------- Hinzufügen und Bearbeiten ---------- */
-const leer=()=>({neu:true,id:Krypto.id(),art:'',titel:'',datum:'',zeit:'',ort:'',bereich:'',reihe:'',platz:'',nr:'',pin:'',wert:null,rest:null,notiz:'',mit:FAMILIE.includes(ich())?[ich()]:[],codes:[],dateien:[],anh:[],raus:[]});
+const leer=()=>({neu:true,id:Krypto.id(),art:'',titel:'',datum:'',zeit:'',ort:'',bereich:'',reihe:'',platz:'',nr:'',pin:'',wert:null,rest:null,notiz:'',von:ICH,mit:FAMILIE.includes(ich())?[ich()]:[],codes:[],dateien:[],anh:[],raus:[]});
 /* Erst alle Scans, Fotos und Dateien sammeln; das Formular öffnet sich nach dem letzten */
 let stapel=[], bilder=[];
 function neu(){stapel=[];sammeln()}
@@ -474,10 +440,10 @@ function mitHtml(e){
     ${n&&m.length&&n!==m.length?`<p class="note" style="margin:8px 0 0">${n} ${n===1?'Ticket':'Tickets'}, ${m.length} ${m.length===1?'Person':'Personen'}</p>`:''}`;
 }
 function sichtHtml(e){
-  if((e.von||ICH)!==ICH) return `<p class="note" style="margin:14px 0 0">Angelegt von ${esc(e.von)}, sichtbar für: ${esc(sieht(e).join(', '))}</p>`;
-  const T=e.sicht==='teilnehmer', wer=sieht(e).filter(n=>n!==ICH), ohne=wer.filter(n=>!leute[n]?.pub);
+  if(!e.neu&&von(e)!==ICH) return `<p class="note" style="margin:14px 0 0">Angelegt von ${esc(von(e))}, sichtbar für: ${esc(sieht(e).join(', '))}</p>`;
+  const T=e.sicht==='teilnehmer', wer=sieht(e).filter(n=>n!==ICH);
   return `<label>Wer sieht die Tickets?</label><div class="arten event" role="group" aria-label="Wer sieht die Tickets?">${[['','Ich'],['teilnehmer','Teilnehmer']].map(([k,n])=>`<button type="button" data-si="${k}" class="${T===!!k?'on':''}" aria-pressed="${T===!!k}">${n}</button>`).join('')}</div>
-    ${T?`<p class="note" id="siNote" style="margin:8px 0 0">${wer.length?'Sichtbar für '+esc([ICH,...wer].join(', '))+'.'+(ohne.length?' '+esc(ohne.join(' und '))+(ohne.length>1?' haben':' hat')+' die App noch nicht eingerichtet und '+(ohne.length>1?'sehen':'sieht')+' die Tickets danach.':''):'Noch niemand aus der Familie ausgewählt, bis dahin nur für '+ICH+' sichtbar.'}</p>`:''}`;
+    ${T?`<p class="note" id="siNote" style="margin:8px 0 0">${wer.length?'Sichtbar für '+esc([ICH,...wer].join(', '))+'.':'Noch niemand aus der Familie ausgewählt, bis dahin nur für '+ICH+' sichtbar.'}</p>`:''}`;
 }
 const betrag=n=>n==null?'':n.toLocaleString('de-DE',{minimumFractionDigits:2,useGrouping:false});
 function formular(){
@@ -508,7 +474,7 @@ function formular(){
   document.querySelectorAll('[data-si]').forEach(b=>b.onclick=()=>{e.sicht=b.dataset.si;neuZ()});
   if($('#gast')){const los=()=>{const p=$('#gast').value.split(',').map(x=>x.replace(/\s+/g,' ').trim().slice(0,40)).filter(Boolean);if(!p.length)return;mitNeu(m=>{for(const x of p)if(!m.includes(x))m.push(x)});$('#gast').focus({preventScroll:true})};$('#gastOk').onclick=los;$('#gast').onkeydown=x=>{if(x.key==='Enter'){x.preventDefault();los()}}}
   $('#dneu').onclick=()=>$('#pick').click(); $('#cneu').onclick=()=>codeTippen(neuZ);
-  $('#loe')&&($('#loe').onclick=async()=>{const t=finde(e.id);if(!t||!await frage('Endgültig löschen?',e.titel+(gt(t)?' wird für alle gelöscht, die es sehen.':''),'Löschen'))return;if(gt(t))wegG.push(t.id);
+  $('#loe')&&($('#loe').onclick=async()=>{const t=finde(e.id);if(!t||!await frage('Endgültig löschen?',e.titel+(gt(t)?' wird für alle gelöscht, die es sehen.':''),'Löschen'))return;
     weg.push(...(t.dateien||[]).map(d=>d.id));for(const d of t.dateien||[])await del('f:'+d.id);
     entwurf=null;setze({id:e.id,del:true});history.go(-Math.min(tief,2));toast('Gelöscht')});
   $('#f').onsubmit=ev=>{ev.preventDefault();speichern()};
@@ -536,17 +502,14 @@ async function speichern(){
   }
   const b=$('#f button[type=submit]'); b.disabled=true;
   try{
-    e.von=e.von||ICH; if(!sieht(e).some(n=>n!==e.von)) e.sicht='';
-    // ältere Originale hängen am eigenen Hauptschlüssel, den andere nicht haben: neu verschlüsseln
-    if(gt(e)) for(const d of e.dateien.filter(d=>!d.k)){e.anh.push({...d,id:Krypto.id(),bytes:await anhang(d)});e.raus.push(d.id);e.dateien=e.dateien.filter(x=>x!==d)}
-    for(const a of [...e.anh]){const k=Krypto.neuerSchluessel();await put('f:'+a.id,await Krypto.zu(await Krypto.schluessel(k),'dateien/'+a.id+'.enc',a.bytes));up.push(a.id);e.dateien.push({id:a.id,name:a.name,typ:a.typ,gr:a.bytes.length,k});e.anh=e.anh.filter(x=>x!==a)}
+    e.von=von(e); if(!sieht(e).some(n=>n!==e.von)) e.sicht='';
+    for(const a of [...e.anh]){await put('f:'+a.id,await Krypto.zu(key,'dateien/'+a.id+'.enc',a.bytes));up.push(a.id);e.dateien.push({id:a.id,name:a.name,typ:a.typ,gr:a.bytes.length});e.anh=e.anh.filter(x=>x!==a)}
     for(const id of e.raus){weg.push(id);up=up.filter(x=>x!==id);await del('f:'+id)}
     const {neu:n,anh,raus,wertTxt,restTxt,kal,...t}=e;
-    const war=items.find(x=>x.id===t.id); if(war&&gt(war)&&!gt(t)) wegG.push(t.id); if(gt(t)) wegG=wegG.filter(x=>x!==t.id);
     entwurf=null; setze(t); navigator.storage?.persist?.().catch(()=>{});
     if(n){ersetze('#t-'+t.id);zeichne()}else zurueck();
     if(kal&&t.art!=='gutschein'){if(t.datum)kalender(t);else toast('Ohne Datum kein Kalendereintrag.')}
-  }catch(x){b.disabled=false;err(x.status===0?'Ohne Netz lässt sich das Original gerade nicht umschlüsseln. Bitte später noch einmal speichern.':'Speichern ging nicht: '+x.message)}
+  }catch(x){b.disabled=false;err('Speichern auf dem Gerät ging nicht: '+x.message)}
 }
 
 /* ---------- Zugang und Einstellungen ---------- */
@@ -558,80 +521,65 @@ function zugang(){
     $('#z').onsubmit=e=>{e.preventDefault();const t=$('#zt').value.replace(/[\s"'„“]/g,'');if(!t)return;cfg={owner:c.owner,repo:c.repo,token:t};localStorage.setItem(LS,JSON.stringify(cfg));fehler='';start()};
     return;
   }
-  const neu=phase==='neu';
-  m.innerHTML=`<div class="eng"><form class="card" id="z">${ich()?`<h2>Tickets von ${ICH}</h2>`:''}<p class="note">${neu?'Mit diesem Passwort werden alle Tickets verschlüsselt. '+(ICH===VERWALTER?'Es lässt sich nicht zurücksetzen: Ohne Passwort sind die Daten verloren. Am besten gleich im Passwort-Manager ablegen.':VERWALTER+' kann es zurücksetzen, falls es vergessen wird, und könnte damit technisch auch alle Tickets hier lesen.'):'Passwort eingeben, um die Tickets auf diesem Gerät zu entsperren.'+(ICH===VERWALTER?'':' Vergessen? '+VERWALTER+' kann es in der eigenen App unter ⓘ zurücksetzen.')}</p>
-    <input type="text" name="username" value="Tickets" autocomplete="username" hidden><label for="p1">Passwort</label><input id="p1" type="password" autocomplete="${neu?'new':'current'}-password">
-    ${neu?'<label for="p2">Passwort wiederholen</label><input id="p2" type="password" autocomplete="new-password">':''}<p class="err" id="zErr" role="alert"></p><div class="knoepfe" style="margin-top:14px"><button class="btn">${neu?'Einrichten':'Entsperren'}</button></div></form></div>`;
-  $('#p1').focus();
-  $('#z').onsubmit=async e=>{e.preventDefault();const p=$('#p1').value,b=$('#z .btn'),err=s=>{$('#zErr').textContent=s;b.disabled=false};
-    if(neu){if(p.length<10)return err('Bitte mindestens 10 Zeichen.');if(p!==$('#p2').value)return err('Die Passwörter sind verschieden.')}
-    b.disabled=true;
+  const P={
+    neu:eltern()?['Noch keine Tickets. Die App legt einen Familienschlüssel an, mit dem alles verschlüsselt wird. Ein Passwort gibt es nicht.','','Einrichten']:['Die App ist noch nicht eingerichtet. Das machen Ingo oder Barbara auf ihrem Gerät.'],
+    pw:ICH!=='Ingo'?['Ingo muss die App zuerst auf dem eigenen Gerät umstellen. Danach hier neu öffnen.']:['Ab jetzt ohne Passwort. Dafür bitte noch einmal das bisherige eingeben. Die Tickets bleiben erhalten.','<label for="p1">Bisheriges Passwort</label><input id="p1" type="password" autocomplete="current-password">','Umstellen'],
+    schluessel:['Dieses Gerät braucht einmal den Familienschlüssel. Auf Ingos oder Barbaras Gerät ⓘ und „Weiteres Gerät verbinden“ antippen. Dann den QR-Code mit diesem Gerät scannen oder den Link hier einfügen.','<label for="p1">Link oder Schlüssel</label><input id="p1" type="password" autocomplete="off">','Verbinden']}[phase];
+  m.innerHTML=`<div class="eng"><form class="card" id="z">${ich()?`<h2>Tickets von ${ICH}</h2>`:''}<p class="note">${P[0]}</p>${P[1]||''}<p class="err" id="zErr" role="alert">${esc(fehler)}</p><div class="knoepfe" style="margin-top:14px">${key?'<button type="button" class="btn sec" id="zSp">Später</button>':''}${P[2]?`<button class="btn">${P[2]}</button>`:''}</div></form></div>`;
+  $('#p1')?.focus(); $('#zSp')&&($('#zSp').onclick=()=>{phase='offen';zeichne()});
+  $('#z').onsubmit=async e=>{
+    e.preventDefault(); if(!P[2]) return; const b=$('#z .btn:not(.sec)'), w=$('#p1')?.value||''; b.disabled=true; $('#zErr').textContent='';
     try{
-      if(neu){const n=await Krypto.neu(p); n.tresor=await mitNotfall(n.tresor,n.raw);
-        try{await lege(TRESOR,tresorText(n.tresor))}catch(x){if([409,422].includes(x.status)){start();return}throw x} // inzwischen auf einem anderen Gerät eingerichtet
-        tresor=n.tresor;key=n.key}
-      else{
-        // zuerst der aktuelle Stand, falls das Passwort inzwischen geändert oder zurückgesetzt wurde; ohne Netz der gemerkte
-        const akt=await lade(TRESOR).catch(x=>{if(x.status===0) return null;throw x}); if(akt) tresor=JSON.parse(text(akt.bytes));
-        const raw=await Krypto.roh(tresor,p);
-        // früher eingerichtet oder Ingo hat einen neuen Schlüssel: Hinterlegung nachholen, ohne das Entsperren aufzuhalten
-        if(ICH!==VERWALTER) try{if(tresor.notfall?.an!==await ingosSchluessel()){const r=await lade(TRESOR),t=await mitNotfall(JSON.parse(text(r.bytes)),raw);if(t.schluessel===tresor.schluessel){await lege(TRESOR,tresorText(t),r.sha);tresor=t}}}catch{}
-        key=await Krypto.schluessel(Krypto.b64(raw));
+      if(phase==='pw') await umstellen(w);
+      else if(phase==='neu'){
+        const raw=Krypto.unb64(Krypto.neuerSchluessel()), t=await neuerTresor(raw);
+        try{await lege(TRESOR,tresorText(t))}catch(x){if([409,422].includes(x.status)) return start();throw x} // inzwischen auf einem anderen Gerät eingerichtet
+        await nimm(raw,t);
+      }else{
+        const raw=ausText(w); if(!raw) throw new Error('Das ist kein Familienschlüssel.'); if(!await passt(raw,tresor)) throw new Error('Dieser Schlüssel passt nicht zu den Tickets.');
+        await nimm(raw,tresor);
       }
-      await put('tresor',tresor); await put('bereich',P); await put('key',key); await oeffne(); if(tresor.einmal) passwortDialog(p);
-    }catch(x){err(x.message)}
+      const zeigen=phase!=='schluessel'; await oeffne(); if(zeigen) kopieDialog('Fertig, ab jetzt ohne Passwort',KOPIE);
+    }catch(x){$('#zErr').textContent=x.message;b.disabled=false}
   };
 }
 async function oeffne(){
-  const b=await get('index'); items=[]; up=await get('up')||[]; weg=await get('weg')||[]; gs=await get('gs')||{}; leute=await get('leute')||{}; wegG=await get('wegG')||[]; paar=await get('paar')||null;
-  if(b) try{items=await Krypto.aufJson(key,INDEX,b)}catch{}
-  phase='offen'; zeichne(); abgleich(); teilen();
+  const b=await get('index'); items=[]; up=await get('up')||[]; weg=await get('weg')||[];
+  if(b) try{items=(await Krypto.aufJson(key,INDEX,b)).filter(t=>!t.geteilt)}catch{}
+  phase='offen'; fehler=''; zeichne(); abgleich(); teilen();
 }
 async function start(){
-  // Gerät gehört jetzt einer anderen Person: deren Bereich hat einen anderen Schlüssel
-  if(await get('key')&&(await get('bereich')??'')!==P) await kv('readwrite',s=>s.clear());
-  key=await get('key')||null; tresor=await get('tresor')||null;
-  if(key) return oeffne();
+  if(await get('bereich')) await kv('readwrite',s=>s.clear()); // Rest eines persönlichen Bereichs (v7, v8)
+  key=await get('key')||null; roh=await get('roh')||null; tresor=await get('tresor')||null;
+  if(neuerRoh) await put('neuerRoh',neuerRoh); else neuerRoh=await get('neuerRoh')||null; // Link gescannt, bevor der GitHub-Schlüssel da ist
+  if(roh||(key&&!neuerRoh)){await del('neuerRoh');return oeffne()}
   if(!cfg){phase='token';return zeichne()}
-  try{const r=await lade(TRESOR);tresor=r?JSON.parse(new TextDecoder().decode(r.bytes)):null;phase=r?'pw':'neu'}
-  catch(e){if(tresor&&e.status===0)phase='pw';else{phase='token';fehler=e.message}}
+  try{
+    tresor=(await holeTresor())?.t||null; fehler='';
+    if(tresor?.v===2){
+      const raw=neuerRoh&&await passt(neuerRoh,tresor)?neuerRoh:await ausKalender(tresor), falsch=neuerRoh&&!raw; neuerRoh=null; await del('neuerRoh');
+      if(raw){await nimm(raw,tresor);return oeffne()}
+      if(key) return oeffne();
+      phase='schluessel'; if(falsch) fehler='Der gescannte Schlüssel passt nicht zu den Tickets.';
+    }else phase=tresor?'pw':'neu';
+  }catch(e){if(key) return oeffne();phase='token';fehler=e.message}
   zeichne();
 }
-async function sperren(){key=null;items=[];entwurf=null;await kette.catch(()=>{});await del('key');await del('paar');paar=null;ersetze(location.pathname,0);phase='start';start()}
 function info(){
-  const th=localStorage.getItem(THEME)||'auto', akt=items.filter(t=>!t.del);
+  const th=localStorage.getItem(THEME)||'auto', akt=items.filter(meins);
   $('#main').innerHTML=`<div class="eng"><div class="card"><h2>Design</h2><div class="arten sonst">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,n])=>`<button data-th="${k}" class="${k===th?'on':''}" aria-pressed="${k===th}">${n}</button>`).join('')}</div>
       <div class="farbwahl"><div class="frad" id="rad" role="slider" tabindex="0" aria-label="Farbe wählen: Richtung ist der Farbton, Abstand zur Mitte die Kräftigkeit" aria-valuemin="0" aria-valuemax="359"><span class="knob" id="knob"></span></div>
         <div><p class="note">Tippen oder ziehen: außen kräftig, zur Mitte hin grau.</p><button class="btn sec" id="std">Standard (Violett)</button></div></div></div>
     <div class="card"><h2>Hinzufügen</h2><p class="note" style="margin:0 4px">Mit + oben rechts, oder auf Android direkt aus Mail, Browser und Galerie: „Teilen“ und dann „Tickets“. Alle Tickets einer Veranstaltung nacheinander scannen, dann „Fertig“. Beim Einlass ein Ticket antippen und zur Seite wischen.</p></div>
-    ${ELTERN.includes(ICH)&&eltern()?`<div class="card"><h2>Familie</h2>${FAMILIE.filter(n=>n!==ICH).map(n=>`<div class="fc"><span style="flex:1">${n}</span>${leute[n]?.neu?`<button class="btn sec" data-neu="${n}">Neuen Schlüssel prüfen</button>`:leute[n]?.pub&&ICH===VERWALTER?`<button class="btn sec" data-reset="${n}">Passwort zurücksetzen</button>`:`<span class="note" style="margin:0">${leute[n]?.pub?'eingerichtet':'noch nicht eingerichtet'}</span>`}</div>`).join('')}<p class="note" style="margin:10px 4px 0">Jede Person hat einen eigenen Bereich mit eigenem Passwort. Andere sehen ein Ticket nur, wenn es für Teilnehmer sichtbar ist und sie mitkommen.</p></div>`:''}
-    <div class="card"><h2>Sicherheit</h2><p class="note" style="margin:0 4px 14px">Titel, Codes und Originale werden auf dem Gerät mit AES-256 verschlüsselt. Im Repository „${esc(cfg.repo)}“ liegen nur unlesbare Dateien. Dieses Gerät bleibt entsperrt, bis es hier gesperrt wird. Originale von Events werden nach dem Tag nach dem Event gelöscht.</p>
-      <div class="knoepfe unter"><button class="btn sec" id="sp">Jetzt sperren</button><button class="btn sec" id="pw">Passwort ändern</button><button class="btn sec" id="tk">GitHub-Schlüssel ändern</button></div></div>
+    ${eltern()&&roh?`<div class="card"><h2>Familie</h2><p class="note" style="margin:0 4px 14px">${tresor?.kal?'Geräte mit dem Kalender-Schlüssel von School Desk verbinden sich von selbst. Alle anderen einmal per QR-Code oder Link.':'Jedes Gerät einmal per QR-Code oder Link verbinden.'}</p><div class="knoepfe unter"><button class="btn sec" id="verb">Weiteres Gerät verbinden</button><button class="btn sec" id="kopie">Familienschlüssel anzeigen</button></div></div>`:''}
+    <div class="card"><h2>Sicherheit</h2><p class="note" style="margin:0 4px 14px">Titel, Codes und Originale werden auf dem Gerät mit AES-256 verschlüsselt. Im Repository „${esc(cfg.repo)}“ liegen nur unlesbare Dateien. Den Schlüssel haben nur die Geräte der Familie. Originale von Events werden nach dem Tag nach dem Event gelöscht.</p>
+      <div class="knoepfe unter"><button class="btn sec" id="tk">GitHub-Schlüssel ändern</button></div></div>
     <p class="foot">${akt.length} ${akt.length===1?'Eintrag':'Einträge'}${up.length?', '+up.length+' Dateien warten auf Netz':''}<br><br>Erstellt von Ingo mit Claude</p></div>`;
   document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{localStorage.setItem(THEME,b.dataset.th);thema(b.dataset.th);info()});
   farbrad();
-  document.querySelectorAll('[data-reset]').forEach(b=>b.onclick=()=>zuruecksetzen(b.dataset.reset));
-  document.querySelectorAll('[data-neu]').forEach(b=>b.onclick=async()=>{const n=b.dataset.neu;if(await frage('Neuer Schlüssel von '+n,'Hat '+n+' die App neu eingerichtet? Nur dann bestätigen, sonst könnte jemand anderes die Tickets lesen.','Bestätigen')){leute[n]={sha:leute[n].sha,pub:leute[n].neu};await sichere();info();abgleich()}});
-  $('#sp').onclick=sperren;
+  $('#verb')&&($('#verb').onclick=verbinden); $('#kopie')&&($('#kopie').onclick=()=>kopieDialog('Familienschlüssel',KOPIE));
   $('#tk').onclick=()=>{const d=$('#dlg');d.innerHTML=`<h3>GitHub-Schlüssel</h3><label for="nt">Neuer Schlüssel</label><input id="nt" type="password" autocomplete="off" placeholder="github_pat_…"><div class="knoepfe"><button class="btn sec" id="tNo">Abbrechen</button><button class="btn" id="tOk">Speichern</button></div>`;d.onclose=null;d.showModal();$('#tNo').onclick=()=>d.close();
     $('#tOk').onclick=()=>{const t=$('#nt').value.replace(/[\s"'„“]/g,'');if(!t)return;cfg={...cfg,token:t};localStorage.setItem(LS,JSON.stringify(cfg));d.close();zurueck();abgleich()}};
-  $('#pw').onclick=()=>passwortDialog();
-}
-// nach dem Zurücksetzen ist das Einmal-Passwort schon bekannt und wird nicht noch einmal abgefragt
-function passwortDialog(einmal=''){
-  const d=$('#dlg');
-  d.innerHTML=`<h3>${einmal?'Neues Passwort festlegen':'Passwort ändern'}</h3>${einmal?'<p class="note">Das Einmal-Passwort gilt, bis ein neues festgelegt ist.</p>':'<label for="a0">Bisheriges Passwort</label><input id="a0" type="password" autocomplete="current-password">'}<label for="a1">Neues Passwort</label><input id="a1" type="password" autocomplete="new-password"><label for="a2">Neues Passwort wiederholen</label><input id="a2" type="password" autocomplete="new-password"><p class="err" id="aErr"></p><div class="knoepfe"><button class="btn sec" id="aNo">${einmal?'Später':'Abbrechen'}</button><button class="btn" id="aOk">${einmal?'Speichern':'Ändern'}</button></div>`;
-  d.onclose=null; if(!d.open) d.showModal(); $('#aNo').onclick=()=>d.close();
-  $('#aOk').onclick=async()=>{
-    const b=$('#aOk'), err=s=>{$('#aErr').textContent=s;b.disabled=false}, n=$('#a1').value;
-    if(n.length<10) return err('Bitte mindestens 10 Zeichen.'); if(n!==$('#a2').value) return err('Die neuen Passwörter sind verschieden.');
-    b.disabled=true;
-    try{
-      const r=await lade(TRESOR); if(!r) throw new Error('tresor.json fehlt im Repository.');
-      const raw=await Krypto.roh(JSON.parse(text(r.bytes)),einmal||$('#a0').value), t=await mitNotfall(await Krypto.huelle(raw,n),raw);
-      await lege(TRESOR,tresorText(t),r.sha); tresor=t; await put('tresor',t); d.close(); toast('Passwort geändert');
-    }catch(x){err(x.message)}
-  };
 }
 
 function farbrad(){
@@ -656,12 +604,16 @@ async function holeGeteilt(){
 }
 function teilen(){if(phase!=='offen'||!geteilt.length)return;const f=geteilt;geteilt=[];entwurf=null;stapel=[];zeichne();dazu(f)}
 
-addEventListener('hashchange',()=>{vollZu();if(!location.hash.startsWith('#t-'))wach(false);zeichne()});
+addEventListener('hashchange',()=>{
+  if(location.hash.startsWith('#fs=')){neuerRoh=ausText(location.hash);ersetze(location.pathname,0);if(phase!=='offen') start();return}
+  vollZu();if(!location.hash.startsWith('#t-'))wach(false);zeichne()});
 // jeder Verlaufseintrag merkt sich seine Tiefe, damit „Zurück“ nie aus der App führt
 addEventListener('popstate',()=>{if(history.state?.t==null)ersetze('',tief+1);else tief=history.state.t;vollZu()});
 addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(wachSoll)wach(true);if(phase==='offen')abgleich()});
 addEventListener('online',()=>{if(phase==='offen')abgleich()});
 (async()=>{
+  // Familienschlüssel aus dem QR-Code: übernehmen und sofort aus Adresse und Verlauf entfernen
+  if(location.hash.startsWith('#fs=')){neuerRoh=ausText(location.hash);ersetze(location.pathname,0)}
   if(location.search){await holeGeteilt();ersetze(location.pathname,0)}
   else if(location.hash==='#form') ersetze(location.pathname);
   try{await start()}catch(e){$('#main').innerHTML='<div class="leer">Der Speicher dieses Browsers ist gesperrt, etwa im privaten Modus. Die App braucht ihn.</div>'}
