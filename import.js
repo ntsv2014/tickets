@@ -108,18 +108,127 @@ const Import=(()=>{
       const u=f=>new URL('lib/'+f,document.baseURI).href;
       return Tesseract.createWorker('deu',1,{workerPath:u('tesseract.worker.min.js'),corePath:u('tesseract-core-simd-lstm.wasm.js'),langPath:u('').replace(/\/$/,''),workerBlobURL:false,cacheMethod:'none'});
     })().catch(e=>{ocr=null;throw e});
-    const w=await ocr, r=await w.recognize(canvas,{},{blocks:true,text:false}), out=[];
-    ocrEnde=setTimeout(()=>{ocr=null;w.terminate()},60000); // Speicher wieder freigeben
-    for(const b of r.data.blocks||[]) for(const p of b.paragraphs) for(const z of p.lines){
-      let l=null;
-      for(const v of z.words){
-        if(v.confidence<35||!v.text.trim()) continue;
-        const {x0,x1,y0,y1}=v.bbox, h=y1-y0;
-        if(l&&x0-l.r<l.h*1.4){l.s+=' '+v.text;l.r=x1;l.hs.push(h);l.c.push(v.confidence)} else out.push(l={s:v.text,x:x0,y:(z.bbox.y0+z.bbox.y1)/2,h,r:x1,hs:[h],c:[v.confidence]});
+    const w=await ocr; clearTimeout(ocrEnde);
+    const lies=async (c,art,nur='')=>{ // Wörter mit Rahmen, dazu die Neigung der Zeilen
+      await w.setParameters({tessedit_pageseg_mode:art,tessedit_char_whitelist:nur});
+      const r=await w.recognize(c,{},{blocks:true,text:false}), W=[], N=[];
+      for(const b of r.data.blocks||[]) for(const p of b.paragraphs) for(const z of p.lines){
+        const g=z.baseline; if(g&&g.x1-g.x0>c.width*.12&&z.confidence>60) N.push([(g.y1-g.y0)/(g.x1-g.x0),g.x1-g.x0]);
+        let nach=false; // hinter „Reihe“ oder „Platz“ zählt auch eine unsicher gelesene Zahl
+        for(const v of z.words){const t=v.text.trim(), b=/^(?:Reihe|Platz|Sitz|Sitzplatz|Block|Loge)[:.]?$/i.test(t), z=nach&&/^\d{1,3}[A-Z]?$/.test(t); nach=b; if(!(v.confidence>=(b||z?12:35)&&/[\p{L}\d|→➔>–—-]/u.test(t))) continue; const {x0,x1,y0,y1}=v.bbox;W.push({s:v.text.trim(),x:x0,r:x1,y:(y0+y1)/2,h:y1-y0,c:b||z?Math.max(60,v.confidence):v.confidence})}
       }
+      return {W,N,gut:W.filter(v=>v.c>70&&/[\p{L}\d]{3}/u.test(v.s)).length};
+    };
+    try{
+      // zweimal lesen: ausgeglichen (Schatten, helle Schrift auf dunklem Grund, kleine Zahlen) und unverändert (große Überschriften)
+      let f=await lies(flach(canvas),'3'), o=null;
+      if(f.gut<5) for(const grad of [90,270]){ // quer fotografiert?
+        const q=dreh(canvas,grad), x=await lies(flach(q),'3'); if(x.gut>f.gut+3){canvas=q;f=x;break}
+      }
+      // der Bereich mit Text noch einmal, gerade gerückt und formatfüllend, mit größerem Umfeld für große Überschriften
+      const k=neigung(f.N), nah=f.W.filter(v=>v.c>70&&v.s.length>1), q=(a,n)=>a.sort((x,y)=>x-y)[Math.round((a.length-1)*n)];
+      let e={W:[]};
+      if(nah.length>4){
+        const h=q(nah.map(v=>v.h),.5), Y=nah.map(v=>v.y-k*(v.x+v.r)/2), x0=Math.max(0,q(nah.map(v=>v.x),.02)-h*3), x1=Math.min(canvas.width,q(nah.map(v=>v.r),.98)+h*8), y0=q(Y,.02)-h*6, y1=q(Y,.98)+h*6;
+        const z=Math.min(2,2200/Math.max(x1-x0,y1-y0),Math.max(1,34/h)), c=document.createElement('canvas'), g=c.getContext('2d'); c.width=Math.round((x1-x0)*z); c.height=Math.round((y1-y0)*z);
+        g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.imageSmoothingQuality='high'; g.setTransform(z,-k*z,0,z,-x0*z,-y0*z); g.drawImage(canvas,0,0);
+        e=await lies(flach(c,Math.round(h*z*3)),'3'); e.W=e.W.map(v=>{const x=v.x/z+x0,r=v.r/z+x0;return {...v,x,r,y:v.y/z+y0+k*(x+r)/2,h:v.h/z}});
+      }
+      o=await lies(canvas,'3');
+      return await nachlesen(canvas,zeilen(k,f,e,o),lies);
+    }finally{ocrEnde=setTimeout(()=>{ocr=null;w.terminate()},60000)} // Speicher wieder freigeben
+  }
+  function dreh(c,grad){
+    const o=document.createElement('canvas'); o.width=c.height; o.height=c.width; const g=o.getContext('2d');
+    g.translate(o.width/2,o.height/2); g.rotate(grad*Math.PI/180); g.drawImage(c,-c.width/2,-c.height/2); return o;
+  }
+  // Wörter aus allen Durchgängen vereinen (an jeder Stelle das sicherere) und wieder zu Zeilen verbinden
+  // mittlere Neigung der Zeilen, lange zählen mehr
+  function neigung(N){N=[...N].sort((a,b)=>a[0]-b[0]);const ges=N.reduce((n,x)=>n+x[1],0);let s=0;for(const [n,l] of N){s+=l;if(s>=ges/2)return n}return 0}
+  function zeilen(k,f,...mehr){
+    const W=[...f.W], decken=(a,b)=>{const w=Math.min(a.r,b.r)-Math.max(a.x,b.x);return w>0&&Math.abs(a.y-b.y)<Math.max(a.h,b.h)*.5&&w>Math.min(a.r-a.x,b.r-b.x)*.4};
+    const wert=l=>l.reduce((n,v)=>n+v.c*v.s.length,0)/Math.max(1,l.reduce((n,v)=>n+v.s.length,0));
+    for(const v of mehr.flatMap(o=>o.W)){
+      const da=W.filter(x=>decken(x,v)); if(!da.length){W.push(v);continue}
+      const len=da.reduce((n,x)=>n+x.s.length,0);
+      if(v.c>wert(da)+3&&v.s.length>=len*.7||v.s.length>len*1.5&&v.c>60){for(const x of da)W.splice(W.indexOf(x),1);W.push(v)}
+    }
+    // Neigung herausrechnen, damit nebeneinander Stehendes auf gleicher Höhe liegt
+    for(const v of W) v.y-=k*(v.x+v.r)/2;
+    return Object.assign(verbinde(W),{k});
+  }
+  function verbinde(W){
+    const wert=l=>l.reduce((n,v)=>n+v.c*v.s.length,0)/Math.max(1,l.reduce((n,v)=>n+v.s.length,0));
+    // ein Rahmen um „Reihe C“ kann das C mit umfassen: dann endet „Reihe“ davor
+    for(const v of W) if(v.s.length<3) for(const l of W) if(l!==v&&/^(?:Reihe|Platz|Sitz|Block)/i.test(l.s)&&Math.abs(l.y-v.y)<l.h*.5&&v.x>(l.x+l.r)/2&&v.x<l.r) l.r=v.x-2;
+    const out=[]; W.sort((a,b)=>a.x-b.x);
+    for(const v of W){
+      const l=out.filter(l=>{const e=l.w[l.w.length-1],h=Math.max(e.h,v.h);return Math.abs(e.y-v.y)<Math.min(Math.max(Math.min(e.h,v.h),h*.5),h)*.5&&v.x-e.r<h*1.4&&v.x-e.r>-h*.6&&(h<Math.min(e.h,v.h)*1.9||v.s.length<3||e.s.length<3)}).sort((p,q)=>Math.abs(p.w[p.w.length-1].y-v.y)-Math.abs(q.w[q.w.length-1].y-v.y))[0];
+      if(l) l.w.push(v); else out.push({w:[v]});
     }
     // Mittlere Höhe der größeren Hälfte: einzelne Kommas oder Kleinbuchstaben verfälschen sonst die Schriftgröße
-    return out.map(l=>{const hs=l.hs.sort((a,b)=>b-a);return {s:l.s,x:l.x,y:l.y,h:hs[Math.floor((hs.length-1)/2)],c:l.c.reduce((a,b)=>a+b)/l.c.length}}).filter(l=>l.c>50&&/[\p{L}\d]/u.test(l.s)).sort((a,b)=>Math.abs(a.y-b.y)<Math.min(a.h,b.h)*.4?a.x-b.x:a.y-b.y);
+    for(const l of out) l.w=l.w.filter((v,_,w)=>w.length<2||v.s.length>3||v.h<1.9*Math.max(...w.filter(x=>x!==v).map(x=>x.h))); // Flecken und Kanten neben der Schrift
+    return out.map(({w})=>{const hs=w.map(v=>v.h).sort((a,b)=>b-a);return {s:w.map(v=>v.s).join(' '),x:w[0].x,y:w.reduce((n,v)=>n+v.y,0)/w.length,h:hs[Math.floor((hs.length-1)/2)],c:wert(w),w}})
+      .filter(l=>l.c>50&&/[\p{L}\d]/u.test(l.s)).sort((a,b)=>Math.abs(a.y-b.y)<Math.min(a.h,b.h)*.4?a.x-b.x:a.y-b.y);
+  }
+  /* Wichtige Zeilen einzeln und größer nachlesen: Überschrift, Datum und Sitzplatz. Fehlt zu „Reihe“, „Platz“ oder „Block“
+     die Angabe, wird gezielt rechts daneben und darunter nach einer Zahl gesucht; einzelne Ziffern übersieht die Texterkennung sonst. */
+  async function nachlesen(bild,Z,lies){
+    const k=Z.k, alle=()=>Z.flatMap(z=>z.w), rand=Math.min(bild.width,Math.max(0,...alle().map(v=>v.r))+60);
+    const stueck=(x,y,b,h,hell)=>{ // Ausschnitt, gerade gerückt und so vergrößert, dass die Schrift gut 40 Punkte hoch ist
+      const f=Math.max(.6,Math.min(3,hell)), c=document.createElement('canvas'), g=c.getContext('2d'); c.width=Math.max(8,Math.round(b*f)+40); c.height=Math.max(8,Math.round(h*f)+40);
+      g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.save(); g.beginPath(); g.rect(20,20,c.width-40,c.height-40); g.clip(); g.imageSmoothingQuality='high'; g.setTransform(f,-k*f,0,f,20-x*f,20-y*f); g.drawImage(bild,0,0); g.restore();
+      // Papier wird weiß, Schrift schwarz; der hellere Rand würde sonst als Rahmen gelesen. Dunkler Grund wird umgekehrt.
+      const im=g.getImageData(20,20,c.width-40,c.height-40), p=im.data, v=new Uint8Array(p.length/4); for(let i=0,j=0;j<p.length;i++,j+=4) v[i]=.3*p[j]+.59*p[j+1]+.11*p[j+2];
+      const o=[...v].filter((_,i)=>i%7===0).sort((a,b)=>a-b), q=n=>o[Math.floor((o.length-1)*n)], um=q(.5)-q(.02)<q(.98)-q(.5), grund=q(.5), tinte=um?q(.98):q(.02), sp=Math.max(40,Math.abs(grund-tinte))*.8;
+      for(let i=0,j=0;j<p.length;i++,j+=4) p[j]=p[j+1]=p[j+2]=Math.max(0,Math.min(255,255-(Math.abs(grund-v[i])*(um===(v[i]>grund)?1:0)-sp*.15)/sp*255));
+      g.putImageData(im,20,20); return {c,f};
+    };
+    const summe=W=>W.reduce((n,v)=>n+Math.max(0,v.c-40)*v.s.replace(/[^\p{L}\d]/gu,'').length,0);
+    const DATUM=/\d{1,2}\.\s?(?:\d{1,2}\.|\p{L}{3})/u, SITZ=/(?<!\p{L})(?:Reihe|Platz|Sitz|Block|Rang|Loge)(?!\p{L})/iu;
+    const gross=[...Z].filter(z=>/\p{L}{2}/u.test(z.s)).sort((a,b)=>b.h-a.h).slice(0,2);
+    for(const z of [...new Set([...gross,...Z.filter(z=>DATUM.test(z.s)).slice(0,2),...(Z.some(z=>SITZ.test(z.s))?Z.filter(z=>SITZ.test(z.s)&&/\d/.test(z.s)).slice(0,2):[...Z].sort((a,b)=>a.s.length-b.s.length).slice(0,8))])]){
+      if(!Z.includes(z)) continue;
+      const h=z.h, x=Math.max(0,z.x-h*.6), band=Z.filter(b=>Math.abs(b.y-z.y)<h*.45&&b.x>x-1), {c,f}=stueck(x,z.y-h*.85,rand-x,h*1.7,44/h);
+      const n=(await lies(c,'7')).W.filter(v=>v.c>=50); if(!n.length||summe(n)<=summe(band.flatMap(b=>b.w))*1.05) continue;
+      Z=[...Z.filter(b=>!band.includes(b)),...verbinde(n.map(v=>({...v,x:(v.x-20)/f+x,r:(v.r-20)/f+x,y:z.y,h:v.h/f})))];
+    }
+    // Steht über oder unter der Überschrift eine Lücke von einer Zeile, fehlt dort vielleicht ihr anderer Teil
+    const top=[...Z].filter(z=>/\p{L}{3}/u.test(z.s)).sort((a,b)=>b.h-a.h)[0];
+    if(top) for(const d of [-1,1]){
+      const h=Math.min(top.h,...top.w.filter(v=>v.s.length>2).map(v=>v.h)), y=top.y+d*h*1.2; if(Z.some(b=>b!==top&&Math.abs(b.y-y)<h*.75)) continue;
+      const x=Math.max(0,top.x-h*.6), {c,f}=stueck(x,y-h*.8,rand-x,h*1.6,44/h), n=(await lies(c,'7')).W.filter(v=>v.c>=75&&v.h/f>h*.6&&/\p{L}{3}/u.test(v.s));
+      if(n.length) Z.push(...verbinde(n.map(v=>({...v,x:(v.x-20)/f+x,r:(v.r-20)/f+x,y,h:v.h/f}))));
+    }
+    const zahl=/^(?:[A-Z]{0,2}\d{1,4}[A-Z]?|[A-Z]{1,2})$/;
+    for(const v of alle().filter(v=>/^(?:Reihe|Platz|Sitz|Sitzplatz|Block)[:.]?$/i.test(v.s)).slice(0,6)){
+      const W=alle(), h=v.h, daneben=W.find(b=>b!==v&&Math.abs(b.y-v.y)<h*.6&&b.x>=v.r-2&&b.x-v.r<h*2.5&&/\d|^[A-Z]{1,2}$/.test(b.s));
+      const drunter=W.find(b=>b.y-v.y>h*.6&&b.y-v.y<h*3.2&&b.r>v.x-h&&b.x<v.r+h&&/\d|^[A-Z]{1,2}$/.test(b.s)); if(daneben||drunter) continue;
+      const recht=W.filter(b=>Math.abs(b.y-v.y)<h*.6&&b.x>v.r).reduce((m,b)=>Math.min(m,b.x),v.r+h*4.5);
+      for(const [x,y,b,hh] of [[v.x-h*.7,v.y+h*.65,v.r-v.x+h*1.4,h*1.8],...(recht-v.r>h*.8?[[v.r+h*.1,v.y-h*.9,recht-v.r-h*.2,h*1.8]]:[])]){
+        const {c,f}=stueck(x,y,b,hh,40/h); let n=[];
+        for(const art of ['7','8']) if(!n.length) n=(await lies(c,art,'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')).W.filter(q=>q.c>=80&&zahl.test(q.s)&&q.h/f>h*.6);
+        if(n.length===1){const q=n[0],qx=(q.x-20)/f+x;Z.push(...verbinde([{...q,x:qx,r:(q.r-20)/f+x,y:(q.y-20)/f+y,h:q.h/f}]));break}
+      }
+    }
+    return verbinde(alle());
+  }
+  // Helligkeit gegen die Umgebung: gleicht Schatten aus und macht aus heller Schrift auf dunklem Grund dunkle auf hellem
+  function flach(q,umfeld){
+    const c=document.createElement('canvas'); c.width=q.width; c.height=q.height; const g=c.getContext('2d',{willReadFrequently:true}); g.drawImage(q,0,0);
+    const W=c.width,H=c.height,N=W*H,im=g.getImageData(0,0,W,H),p=im.data,v=new Float32Array(N),R=umfeld||Math.round(Math.max(W,H)/70);
+    for(let i=0,j=0;i<N;i++,j+=4) v[i]=.3*p[j]+.59*p[j+1]+.11*p[j+2];
+    const t=new Float32Array(N), mittel=a=>{ // gleitender Mittelwert über ein Quadrat
+      const o=new Float32Array(N), s=new Float64Array(W); let n=0;
+      for(let y=0,b=0;y<H;y++,b+=W){let s=0,n=0;for(let x=0;x<Math.min(R,W);x++){s+=a[b+x];n++}for(let x=0;x<W;x++){if(x+R<W){s+=a[b+x+R];n++}if(x>R){s-=a[b+x-R-1];n--}t[b+x]=s/n}}
+      for(let y=0;y<Math.min(R,H);y++){n++;for(let x=0;x<W;x++)s[x]+=t[y*W+x]}
+      for(let y=0;y<H;y++){if(y+R<H){n++;const b=(y+R)*W;for(let x=0;x<W;x++)s[x]+=t[b+x]}if(y>R){n--;const b=(y-R-1)*W;for(let x=0;x<W;x++)s[x]-=t[b+x]}for(let x=0,b=y*W;x<W;x++)o[b+x]=s[x]/n}
+      return o;
+    };
+    const m=mittel(v); for(let i=0;i<N;i++) v[i]-=m[i];
+    const s2=mittel(v.map(x=>x*x)), s3=mittel(mittel(v.map(x=>x*x*x))); // Streuung und Schiefe: Schrift ist immer die Minderheit der Fläche
+    for(let i=0,j=0;i<N;i++,j+=4){const z=(s3[i]>0?-1:1)*v[i]/Math.max(Math.sqrt(s2[i]),9);p[j]=p[j+1]=p[j+2]=z>-.3?255:Math.max(0,300+z*150)}
+    g.putImageData(im,0,0); return c;
   }
   function fuerText(q){ // Bild in eine Größe bringen, mit der die Texterkennung gut arbeitet
     const m=Math.max(q.width,q.height), s=m>2200?2200/m:m<1300?Math.min(2,1800/m):1, c=document.createElement('canvas');

@@ -9,7 +9,7 @@ const Felder=(()=>{
   const UHR=/(?<![\d.:,])([01]?\d|2[0-3])[:.]([0-5]\d)(?![\d.]*\d)(?!\s?(?:€|EUR))/g;
   const NEBEN=/bestell|rechnung|gekauft|gebucht|buchungsdatum|druck|erstellt|ausgestellt|kaufdatum|geburt|stand\b|issued|purchase/i;
   const hhmm=m=>m[1].padStart(2,'0')+':'+m[2];
-  const zeitIn=s=>{for(const m of s.matchAll(UHR))if(!/einlass|einlaß|doors|boarding|ankunft|\ban\s*$|bis\s*$|ende/i.test(s.slice(Math.max(0,m.index-14),m.index)))return hhmm(m);return ''};
+  const zeitIn=s=>{s=s.replace(/(?<!\d)[1l|](?=[012]\d[.:][0-5]\d(?!\d))/g,' ').replace(/(\d): (\d\d)/g,'$1:$2');for(const m of s.matchAll(UHR))if(!/einlass|einlaß|doors|boarding|ankunft|\ban\s*$|bis\s*$|ende/i.test(s.slice(Math.max(0,m.index-14),m.index)))return hhmm(m);const v=/(?<![\d.:,])([01]?\d|2[0-3])\s?Uhr/i.exec(s);return v&&!/einlass|doors|bis\s*$/i.test(s.slice(Math.max(0,v.index-14),v.index))?v[1].padStart(2,'0')+':00':''};
 
   function daten(txt){
     const out=[];
@@ -34,7 +34,7 @@ const Felder=(()=>{
       const rest=m[1].trim(); if(rest){if(wert.test(rest)&&/[:|]|\s{2}/.test(a.s)||wert!==FREI&&wert.test(rest))return rest;continue}
       const gut=b=>b!==a&&wert.test(b.s);
       const re2=z.filter(b=>gut(b)&&Math.abs(b.y-a.y)<a.h*.7&&b.x>a.x&&b.x-a.x<a.h*22).sort((p,q)=>p.x-q.x)[0];
-      const un=z.filter(b=>gut(b)&&b.y-a.y>a.h*.5&&b.y-a.y<a.h*4.5&&Math.abs(b.x-a.x)<a.h*3).sort((p,q)=>p.y-q.y)[0];
+      const un=z.filter(b=>gut(b)&&b.y-a.y>a.h*.5&&b.y-a.y<a.h*4.5&&Math.abs(b.x-a.x)<a.h*3).sort((p,q)=>Math.hypot(p.x-a.x,p.y-a.y)-Math.hypot(q.x-a.x,q.y-a.y))[0];
       if(un&&(!re2||/^[^\d]*$/.test(re2.s)&&!/:\s*$/.test(a.s))) return un.s.trim(); // Tabelle: Kopfzeile, Werte darunter
       if(re2) return re2.s.trim();
     }
@@ -43,37 +43,81 @@ const Felder=(()=>{
   const FREI=/\S/;
   const SITZ=[['bereich','Block|Bereich|Sektor|Section|Area'],['reihe','Reihe|Row'],['tisch','Tisch'],['wagen','Wagen|Wg\\.?|Coach'],['platz','Platz|Sitzplatz|Sitz|Seat|Pl\\.?']];
   const NAME={reihe:'Reihe',tisch:'Tisch',wagen:'Wagen',platz:'Platz'};
-  const ZONE=/(?<!\p{L})((?:Hoch)?Parkett(?: (?:links|rechts|mitte))?|Innenraum(?: \p{L}+)?|(?:Front of Stage)|Stehplatz|Stehplätze|(?:Ober|Unter|Mittel)rang|\d\. ?Rang(?: (?:links|rechts|mitte))?|Balkon|Loge(?: \d+)?|Galerie|Empore)(?!\p{L})/iu;
+  const LAGE='(?:[ ,/-]{1,3}(?:links|rechts|mitte|vorne|hinten|loge)(?!\\p{L}))*';
+  const ZONE=new RegExp('(?<!\\p{L})(?:(?:(?:hoch|sperr|vorder|hinter)?parkett|innenraum|front of stage|stehpl[aä]tze?|stehparkett|(?:ober|unter|mittel|hoch)rang|(?:\\d\\.|I{1,3}\\.?|erster|zweiter|dritter) ?rang|rang|balkon|galerie|empore|orchestersitz\\p{L}*|(?:seiten|mittel|proszeniums)?loge|(?:ost|west|nord|süd|haupt|gegen|steh|sitz)(?:trib[uü]ne|kurve))'+LAGE+'(?: \\d{1,2}(?!\\d|[.:]\\d))?)','giu');
+  const zone=t=>{let o='',e=-9;for(const m of t.matchAll(ZONE)){if(!o)o=m[0];else if(m.index-e<4)o+=' '+m[0];else break;e=m.index+m[0].length}return schoen(o.replace(/\s+/g,' ').trim())};
+  // Wörter ganz in Großbuchstaben normal schreiben; kurze bleiben, das sind meist Abkürzungen
+  const schoen=s=>/\p{Ll}/u.test(s)||!/\p{L}{4}/u.test(s)?s:s.replace(/\p{L}+/gu,(w,i)=>i&&/^(?:DER|DIE|DAS|DEM|DEN|DES|UND|VON|VOM|IM|IN|AM|AN|ZU|ZUM|ZUR|MIT|FÜR|AUF|BEI|EIN|EINE)$/.test(w)?w.toLowerCase():w.length>3||/^(?:DER|DIE|DAS|EIN|IM|AM)$/.test(w)?w[0]+w.slice(1).toLowerCase():w);
+
+  /* Typische Lesefehler bei den immer gleichen Begriffen berichtigen, damit die Suche danach greift */
+  const abstand=(a,b)=>{if(Math.abs(a.length-b.length)>1)return 9;let v=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const n=[i];for(let j=1;j<=b.length;j++)n[j]=Math.min(v[j]+1,n[j-1]+1,v[j-1]+(a[i-1]!==b[j-1]));v=n}return v[b.length]};
+  const KURZ=['Reihe','Platz','Block','Tisch'], LANG=['Sitzplatz','Parkett','Galerie','Balkon','Empore','Einlass','Beginn','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonnabend','Sonntag','Januar','Februar','August','September','Oktober','November','Dezember'];
+  function berichtige(s){
+    s=s.replace(/(?<![\p{L}\d])([a-z])ı(?=\d)/giu,(_,a)=>a.toUpperCase()+'1').replace(/(?<!\p{L})(Reihe|Platz|Sitzplatz|Sitz|Block|Loge|Rang|Tisch|Wagen)(?=\d|[A-Z](?![\p{L}]))/giu,'$1 ');
+    return s.replace(/(?<![\p{L}\d])[\p{L}\d]{4,10}(?![\p{L}\d])/gu,(w,i)=>{
+      if(!/\p{L}{2}/u.test(w)) return w;
+      const n=w.toLowerCase(), da=/^\s*[:.]?\s*(?:\d{1,4}[A-Z]?|[A-Z]{1,2})(?![\p{L}\d])/u.test(s.slice(i+w.length));
+      const t=(da?[...KURZ,...LANG]:LANG).find(x=>x.toLowerCase()!==n&&w.length>=5&&abstand(n,x.toLowerCase())===1);
+      return t&&![...KURZ,...LANG].some(x=>x.toLowerCase()===n)&&!/^(Montage?|Reise|Reine)$/i.test(w)?(w===w.toUpperCase()?t.toUpperCase():t):w});
+  }
+  // Tabellenkopf wie „BLOCK REIHE PLATZ“ in einer Zeile: Kopf und Zeile darunter in einzelne Zellen teilen
+  function zellen(z){
+    const K=/^(?:Eingang|Tor|Block|Bereich|Reihe|Platz|Sitzplatz|Sitz|Tisch|Trib[üu]ne|Rang|Wagen|Datum|Beginn|Uhrzeit|Einlass|Row|Seat|Section|Area|Gate)[:.]?$/i, teil=new Set();
+    const kopf=z.filter(a=>a.w?.length&&a.w.every(v=>K.test(v.s)));
+    for(const a of kopf) if(a.w.length>1||kopf.some(b=>b!==a&&Math.abs(a.y-b.y)<a.h*.6)){teil.add(a);for(const b of z)if(b.w?.length>1&&b.w.length<=6&&b.y-a.y>a.h*.5&&b.y-a.y<a.h*3.5&&!b.w.some(v=>K.test(v.s)||/\p{L}{12}/u.test(v.s)))teil.add(b)}
+    return teil.size?z.flatMap(a=>teil.has(a)?a.w.map(v=>({...v})):[a]):z;
+  }
   // Angaben zum Sitz: {bereich, reihe, tisch, wagen, platz}
+  const vor=z=>zellen(z).map(a=>({...a,s:berichtige(a.s)}));
   function sitz(z){
-    const t=z.map(a=>a.s).join('\n'), W='[A-Z]{0,2}\\d{1,4}[A-Z]?', o={};
+    z=vor(z); const t=z.map(a=>a.s).join('\n'), W='[A-Z]{0,2}\\d{1,4}[A-Z]?', o={};
     for(const [n,l] of SITZ){
       const alle=n==='bereich'||n==='reihe'?W+'|[A-Z]{1,2}':W;
       const m=t.match(new RegExp('(?:^|[^\\p{L}])('+l.replace(/[A-Za-z]/g,c=>'['+c.toUpperCase()+c.toLowerCase()+']')+')[ \\t]*[:.]?[ \\t]*('+alle+')(?![\\p{L}\\d])','u'));
       const w=m?.[2]||feld(z,l,new RegExp('^(?:'+alle+')$')); if(w) o[n]=n==='bereich'&&/^block$/i.test(m?.[1]||'Block')?'Block '+w:w;
     }
-    if(!o.bereich){const f=feld(z,'Bereich|Sektor|Area',/^\p{L}[\p{L}\d .-]{2,24}$/u);o.bereich=f||t.match(ZONE)?.[1]||''}
+    if(!o.bereich){const f=feld(z,'Bereich|Sektor|Area',/^(?!(?:reihe|platz|sitz|block|eingang|ebene)$)\p{L}[\p{L}\d .-]{2,24}$/iu);o.bereich=f||zone(t)||''}
     if(!o.bereich&&o.tisch) o.bereich='Tisch '+o.tisch;
     if(o.bereich&&!/^Block|^Tisch/.test(o.bereich)&&/^[A-Z\d]{1,5}$/.test(o.bereich)&&/block/i.test(t)) o.bereich='Block '+o.bereich;
     return o;
   }
   const sitzText=o=>[o.bereich,...['reihe','wagen','platz'].map(k=>o[k]&&NAME[k]+' '+o[k])].filter(Boolean).join(', ');
-  const KEIN_TITEL=/ticket|boarding|bordkarte|bestell|rechnung|www\.|https?:|@|€|\buhr\b|^datum|seite \d|google|wallet|einlass|eintrittskarte|print|herzlich|vielen dank|gültig|buchung|auftrag|preis|reihe|platz|scannen|strichcode|barcode|fahrkarte|reiseplan/i;
-  const saeubern=s=>s.replace(/[|_~»«"“”„©®*]+/g,' ').replace(/\s+/g,' ').replace(/^[\s\-–.,:]+|[\s\-–.,:]+$/g,'').trim();
+  const KEIN_TITEL=/ticket|boarding|bordkarte|bestell|rechnung|www\.|https?:|@|€|\bEUR\b|\buhr\b|^datum|seite \d|google|wallet|einlass|eintritt|print|herzlich|vielen dank|gültig|buchung|auftrag|preis\b|preisgruppe|preiskategorie|\breihe\b|\bplatz\b|platzwahl|scannen|strichcode|barcode|fahrkarte|reiseplan|\beventim\b|reservix|\bGmbH\b|\be\. ?V\.|präsentiert|veranstalter|konzertdirektion|konzertbüro|bundesliga|\bsaison\b|spieltag|mwst|gebühr|\bAGB\b|^(?:von|regie|musik|mit)\s|^(?:kino|saal|eingang|tor|block)\s?\d*$|^bitte\b|konzertkasse|vorverkauf|theaterkasse/i;
+  const saeubern=s=>s.replace(/\s+[|!]*(?:Il|lI|ll)[|!]*$/,'').replace(/[|_~»«"“”„©®*‚‘’¦]+/g,' ').replace(/\s+/g,' ').replace(/^[\s\-–.,:;·]+|[\s\-–.,:;·]+$/g,'').trim();
+  const ADRESSE=/\b\d{5}\s+\p{Lu}|\p{L}(?:straße|strasse|str\.|allee|damm|weg|platz|ufer|chaussee|ring|markt|steig|wall|brücke)\s+\d{1,4}\s?[a-z]?\b/iu;
   function titel(z){
-    const k=z.map(a=>({...a,s:saeubern(a.s)}))
-      .filter(a=>/\p{L}{3}/u.test(a.s)&&a.s.length>=3&&a.s.length<=70&&!KEIN_TITEL.test(a.s)&&!daten(a.s).length&&(a.s.match(/[\p{L}\s]/gu)||[]).length>a.s.length*.6);
+    const k=z.map(a=>({...a,s:saeubern(a.s)})).filter(a=>/\p{L}{3}/u.test(a.s)&&a.s.length<=70&&!KEIN_TITEL.test(a.s)&&!ADRESSE.test(a.s)&&!daten(a.s).length&&!zone(a.s)&&(a.s.match(/[\p{L}\s]/gu)||[]).length>a.s.length*.6);
+    // Schriftgröße zählt; Spielstätten nur, wenn sonst nichts groß genug ist, und einzelne kurze Wörter sind oft Lesereste
+    const note=a=>a.h*(ortIn(a.s)?.6:1)*(a.s.length<5?.6:1)*((a.c??90)<65?.7:1);
     if(!k.length) return '';
-    const max=k.reduce((a,b)=>b.h>a.h*1.04?b:a), i=k.indexOf(max); let s=max.s;
-    for(let n=i+1,v=max;n<k.length&&Math.abs(k[n].h-max.h)<max.h*.12&&k[n].y-v.y>0&&k[n].y-v.y<max.h*2.2&&s.length+k[n].s.length<80;v=k[n++]) s+=' '+k[n].s;
-    return s;
+    const max=k.reduce((a,b)=>note(b)>note(a)*1.04?b:a), i=k.indexOf(max); let s=max.s;
+    const neben=k.filter(b=>b!==max&&Math.abs(b.y-max.y)<max.h*.4&&b.h>max.h*.6).sort((a,b)=>a.x-b.x); // „Heim – Gast“ mit Lücke in einer Zeile
+    if(neben.length) return schoen([...neben,max].sort((a,b)=>a.x-b.x).map(a=>a.s).join(' – '));
+    const nah=(a,b)=>Math.abs(a.h-b.h)<max.h*.3&&Math.abs(a.y-b.y)<max.h*2.2&&!ortIn(b.s);
+    for(let n=i+1,v=max;n<k.length&&nah(v,k[n])&&s.length+k[n].s.length<80;v=k[n++]) s+=' '+k[n].s;
+    for(let n=i-1,v=max;n>=0&&nah(v,k[n])&&s.length+k[n].s.length<80;v=k[n--]) s=k[n].s+' '+s;
+    return schoen(s);
   }
-  const ORTE=/(halle|theater|arena|stadion|philharmonie|museum|oper|kino|kinos|club|saal|kirche|schauspielhaus|bühne|planetarium|zentrum|center|forum|schloss|palast|palais|park|zoo|haus)\b/i;
+  // Spielstätten: allgemeine Wörter und bekannte Häuser, vor allem in und um Hamburg
+  const HAUS=/(?:halle|theater|arena|stadion|philharmonie|museum|oper|kinos?|lichtspiele|club|saal|kirche|dom|schauspielhaus|spielhaus|konzerthaus|bühne|planetarium|zentrum|center|forum|schloss|palast|palais|stadtpark|zoo|tierpark|varieté|freilichtbühne|kammerspiele|musikschule|(?:kultur|literatur|gast|jugend|stadt)haus|bürgerhaus|gemeindehaus)(?!\p{L})/iu;
+  const NAMEN=/tivoli|schmidtchen|cinemaxx|cinestar|cineplex|cinedom|\bUCI\b|zeise|abaton|passage kino|savoy|laeisz|elbphilharmonie|kampnagel|ohnsorg|thalia|operettenhaus|neue flora|barclays|barclaycard|o2 world|volkspark|millerntor|alsterdorf|kiel arena|große freiheit|\bdocks\b|\bfabrik\b|markthalle|mojo|knust|uebel|gruenspan|grünspan|logo hamburg|stage club|alma hoppe|polittbüro|monsun|harburger|st\. michaelis|\bmichel\b|kulturkirche|altonaer|hansa.theater|imperial|delphi|haus 73|edelfettwerk|sporthalle|cotton club|birdland|hagenbeck|miniatur wunderland|planten un blomen|waldbühne|mercedes.benz|lanxess|olympiahalle|admiralspalast|friedrichstadt/iu;
+  const ortIn=s=>HAUS.test(s)||NAMEN.test(s);
+  // „SCHMIDTS TIVOLI Spielbudenplatz 27-28, 20359 Hamburg“ → nur der Name
+  const ohneAdresse=s=>s.replace(/[\s,·|-]*\b\d{5}\s+\p{Lu}.*$/u,'').replace(/[\s,·|-]*(?:(?:Am|An der|An den|Auf der|Bei der|Bei den|Im|Alte[rs]?|Neue[rs]?|Große[rs]?|Kleine[rs]?)\s)?[\p{L}.-]+(?:\s?(?:straße|strasse|str\.|allee|damm|weg|platz|ufer|chaussee|ring|markt|steig|wall|brücke))\s+\d{1,4}\b.*$/iu,'');
+  function ort(z,titel){
+    const gut=a=>{const s=saeubern(ohneAdresse(a.s)).replace(/\s[I|l1]$/,'');return s.length>=3&&s.length<=60&&/\p{L}{3}/u.test(s)&&!/€|www|https?:|@|einlass|veranstalter|präsentiert|GmbH|ticket|anstoß|\buhr\b|^heute|\d{4}|\bmwst\b/i.test(s)&&!daten(a.s).length&&!(titel&&(titel.toLowerCase().includes(s.toLowerCase())||s.toLowerCase().includes(titel.toLowerCase())))?s:''};
+    const f=feld(z,'(?:veranstaltungs|spiel)?ort|venue|location|spielst[äa]tte|veranstaltungsst[äa]tte',/\p{L}{3}/u), g=f&&gut({s:f}), raum=/^(?:(?:gro|klein)\p{L}*(?: (?:haus|saal|bühne))?|saal.*|studio.*|foyer)$/iu.test(g); if(g&&!raum) return schoen(g); // „Großes Haus“ allein sagt nicht, wo
+    for(const re of [NAMEN,HAUS]){const a=z.find(a=>re.test(a.s)&&gut(a));if(a)return schoen(gut(a))}
+    if(g) return schoen(g);
+    // sonst das, was vor oder über der Anschrift steht
+    const i=z.findIndex(a=>/\b\d{5}\s+\p{Lu}\p{Ll}/u.test(a.s)); if(i<0) return '';
+    const vorn=gut(z[i])&&ohneAdresse(z[i].s)!==z[i].s&&!/\s\d{1,4}\s?[a-z]?$/i.test(saeubern(ohneAdresse(z[i].s)))?gut(z[i]):'', d=z.slice(0,i).reverse().find(b=>z[i].y-b.y<z[i].h*4&&Math.abs(b.x-z[i].x)<z[i].h*4&&!ADRESSE.test(b.s)&&gut(b)); return schoen(vorn||(d?gut(d):''));
+  }
 
   // nur im Kopf der Karte gesucht: „Bitte Ausweis mitbringen“ steht auch auf vielen Tickets
   const AUSWEIS=/^[^\p{L}\n]*(?:\p{L}+[ -])?(personalausweis|reisepass|führerschein|gesundheitskarte|(?:mitglieds|bibliotheks|leser|schüler|studenten|studierenden|dienst|kunden|vereins|club|spieler|jugend|presse|schwerbehinderten|sport)(?:ausweis|karte))[^\p{L}\n]*$/imu;
   function fuelle(seiten,d){
-    const z=seiten.flat(), txt=z.map(a=>a.s).join('\n'), l=txt.toLowerCase();
+    seiten=seiten.map(vor); const z=seiten.flat(), txt=z.map(a=>a.s).join('\n'), l=txt.toLowerCase();
     const setze=(k,v)=>{if(v&&!d[k])d[k]=v};
     if(!d.art) d.art=/boarding ?pass|bordkarte|flugnummer|flight|abflug|\bgate\b/.test(l)?'flug':/fahrkarte|deutsche bahn|\bice ?\d|\bhbf\b|zugbindung|flixtrain|sparpreis/.test(l)?'bahn':AUSWEIS.test(z.slice(0,6).map(a=>a.s).join('\n'))?'ausweis':'event';
     const ds=daten(txt), g=d.art==='ausweis';
@@ -81,9 +125,9 @@ const Felder=(()=>{
       setze('titel',(txt.match(AUSWEIS)||[])[0]?.replace(/[^\p{L} -]+/gu,'').trim().toLowerCase().replace(/(^|[ -])\p{L}/gu,x=>x.toUpperCase()));
       setze('datum',ds.filter(x=>x.d>=heute()).find(x=>/gültig|bis|valid|expir|ablauf/i.test(x.vor))?.d||daten(feld(z,'gültig(?: bis)?|valid(?: until)?|ablaufdatum|date of expiry',/\d{4}/))[0]?.d);
     }else{
-      const k=ds.filter(x=>x.d>=heute()&&!NEBEN.test(x.zeile)), t=k.find(x=>x.z)||k.find(x=>x.j)||k[0]||ds.find(x=>x.z&&!NEBEN.test(x.zeile));
+      const k=ds.filter(x=>x.d>=heute()&&!NEBEN.test(x.zeile)), TAG=/\b(?:Mo|Di|Mi|Do|Fr|Sa|So)(?:\.|,|\s|\p{Ll}*tag|ttwoch|nnabend)/u, t=k.find(x=>x.z&&TAG.test(x.vor))||k.find(x=>x.z)||k.find(x=>x.j&&TAG.test(x.vor))||k.find(x=>x.j)||k[0]||ds.find(x=>x.z&&!NEBEN.test(x.zeile));
       setze('datum',t?.d);
-      const label=feld(z,'beginn|start|uhrzeit|abflug|abfahrt|departure|showtime|zeit',/\d[:.]\d\d/), nach=txt.match(/(?:beginn|abflug|abfahrt|start|departure|\bab)\b[^\d\n]{0,12}(\d{1,2}[:.]\d\d)/i), vor=txt.match(/(\d{1,2}[:.]\d\d)(?:\s?Uhr)?\s*(?:beginn|abflug|abfahrt)/i);
+      const label=feld(z,'beginn|start|uhrzeit|abflug|abfahrt|departure|showtime|zeit',/\d[:.]\d\d/), nach=txt.match(/(?:beginn|anstoß|anpfiff|abflug|abfahrt|start|departure|(?<!einlass )\bab)\b[^\d\n]{0,12}(\d{1,2}[:.]\d\d)/i), vor=txt.match(/(\d{1,2}[:.]\d\d)(?:\s?Uhr)?\s*(?:beginn|abflug|abfahrt)/i);
       setze('zeit',zeitIn(nach?.[1]||label||vor?.[1]||'')||t?.z||(d.datum&&(txt.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\s?Uhr/)?zeitIn(txt):'')));
       if(!d.codes?.some(c=>c.sitz)){
         const o=sitz(z);
@@ -93,7 +137,7 @@ const Felder=(()=>{
       const ein=txt.match(/(?:einlass|einlaß|doors)\D{0,14}(\d{1,2}[:.]\d\d)/i); if(ein&&!d.notiz) d.notiz='Einlass '+ein[1].replace('.',':')+' Uhr';
     }
     if(!d.titel&&d.art==='flug'){
-      const p=txt.match(/\b([A-Z]{3})\s*(?:[-–—→>✈]+|nach|to)\s*([A-Z]{3})\b/), von=feld(z,'von|from',/^\p{Lu}/u), nach=feld(z,'nach|to',/^\p{Lu}/u);
+      const p=txt.match(/\b([A-Z]{3})\s*(?:[-–—→>✈]+|nach|to)\s*([A-Z]{3})\b/), von=feld(z,'von|from',/^\p{Lu}/u), nach=feld(z,'nach?|to',/^\p{Lu}/u);
       const f=(feld(z,'flug(?:nummer|nr\\.?)?|flight(?: no\\.?)?',/^[A-Z0-9]{2}\s?\d{1,4}\b/).match(/^[A-Z0-9]{2}\s?\d{1,4}/)||[])[0];
       d.titel=[p?p[1]+' → '+p[2]:von&&nach?von+' → '+nach:'',f?.replace(/^(..)\s?/,'$1 ')].filter(Boolean).join(' · ');
     }
@@ -104,7 +148,7 @@ const Felder=(()=>{
     if(!d.titel) d.titel=titel(seiten.find(s=>s.length)||[]);
     if(!g){
       if(d.art==='flug') setze('ort',(feld(z,'gate',/^[A-Z]?\d{1,3}[A-Z]?$/)||'').replace(/^/,'Gate ').replace(/^Gate $/,''));
-      else if(d.art!=='bahn') setze('ort',saeubern(feld(z,'(?:veranstaltungs|spiel)?ort|venue|location|spielst[äa]tte|veranstaltungsst[äa]tte|adresse',/\p{L}{3}/u)||z.find(a=>ORTE.test(a.s)&&a.s.length<=60&&!KEIN_TITEL.test(a.s)&&!daten(a.s).length&&!d.titel.includes(saeubern(a.s)))?.s||''));
+      else if(d.art!=='bahn') setze('ort',ort(z,d.titel));
     }
     const NR=(g?'(?:ausweis|mitglieds?|karten|kunden|leser|versicherten)[- ]?(?:nummer|nr\\.?)|':'')+'buchungs(?:nummer|code|nr\\.?)|auftrags(?:nummer|nr\\.?)|bestell(?:nummer|nr\\.?)|reservierungs(?:nummer|code)|ticket(?:nummer|[- ]?nr\\.?|[- ]?id)|booking (?:reference|code|number)|order (?:number|id)|pnr';
     const nm=txt.match(new RegExp('(?:'+NR+')\\s*[:#.]?[ \\t]*([A-Z0-9][A-Z0-9 -]{3,28}[A-Z0-9])(?![\\p{L}\\d])','iu')), ok=s=>/\d/.test(s)||/^[A-Z]{6}$/.test(s);
