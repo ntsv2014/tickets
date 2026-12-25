@@ -29,7 +29,23 @@ const shopKey=()=>read('einkauf.cfg')?.token||'';
 if(!cfg&&shopKey()){cfg={owner:'ntsv2014',repo:'tickets-daten',token:shopKey()};localStorage.setItem(LS,JSON.stringify(cfg))}
 let key=null, tresor=null, items=[], up=[], weg=[], filter='alle', entwurf=null, geteilt=[], fehler='', laeuft=false, nochmal=false, phase='start', gezeigt='';
 
-const thema=t=>{if(t==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t;
+/* App-Farbe über den Farbkreis (wie in School Desk): „hs:<Farbton>,<Kräftigkeit 0–100>“, leer = Violett.
+   Die Farben der Ticketarten bleiben, damit man sie weiter unterscheidet. */
+const FARBE='tickets.farbe', hs=()=>(/^hs:(\d{1,3}),(\d{1,3})$/.exec(localStorage.getItem(FARBE)||'')||[]).slice(1).map(Number);
+function rgb(h,s,l){s/=100;l/=100;const f=n=>{const k=(n+h/30)%12;return l-s*Math.min(l,1-l)*Math.max(-1,Math.min(k-3,9-k,1))};return [f(0),f(8),f(4)]}
+const hell=c=>c.map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+function faerbe(){
+  let el=$('#farbe'); if(!el){el=document.createElement('style');el.id='farbe';document.head.append(el)}
+  const [h,k]=hs(); if(h==null){el.textContent='';return}
+  const c=(s,l)=>`hsl(${h} ${Math.round(s*k/100)}% ${l}%)`;
+  // weiße Schrift bleibt lesbar: Gelb und Grün werden dafür dunkler
+  let a=34; while(1.05/(hell(rgb(h,75*k/100,a))+.05)<5) a--;
+  const v=o=>Object.entries(o).map(([n,w])=>`--${n}:${w}`).join(';'), hd=Math.min(a,24),
+    H=v({bg:c(30,96),line:c(22,89),soft:c(35,92),mute:c(9,39),hdr:c(70,hd),tab:c(70,hd),acc:c(75,a)}),
+    D=v({bg:c(20,8),card:c(16,13),line:c(16,22),soft:c(18,18),mute:c(14,66),hdr:c(60,14),tab:c(70,hd),acc:c(70,78),on:c(60,12)});
+  el.textContent=`:root{${H}}@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${D}}}:root[data-theme=dark]{${D}}`;
+}
+const thema=t=>{faerbe();if(t==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t;
   document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--hdr').trim()||'#3d2352'};
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>thema(localStorage.getItem(THEME)||'auto'));
 thema(localStorage.getItem(THEME)||'auto');
@@ -54,6 +70,11 @@ const lege=(pfad,bytes,sha)=>gh('/contents/'+pfad,{method:'PUT',body:JSON.string
 function mische(a,b){const m=new Map(a.map(x=>[x.id,x]));for(const y of b){const x=m.get(y.id);if(!x||y.upd>x.upd)m.set(y.id,y)}return [...m.values()]}
 let kette=Promise.resolve();
 const sichere=()=>kette=kette.catch(()=>{}).then(async()=>{if(!key)return;await put('index',await Krypto.zuJson(key,INDEX,items));await put('up',up);await put('weg',weg)});
+// Die Farbe gilt auf allen Geräten: Sie reist verschlüsselt mit, als Eintrag, den die Liste nie zeigt (del)
+const FID='farbe';
+function farbeMerken(){const w=localStorage.getItem(FARBE)||'';if((items.find(x=>x.id===FID)?.farbe||'')!==w)setze({id:FID,del:true,farbe:w})}
+function farbeHolen(){const t=items.find(x=>x.id===FID);if(!t||t.farbe===(localStorage.getItem(FARBE)||'')||zieht)return;localStorage.setItem(FARBE,t.farbe);thema(localStorage.getItem(THEME)||'auto')}
+let zieht=false;
 async function abgleich(){
   if(!key||!cfg) return;
   if(laeuft){nochmal=true;return}
@@ -72,7 +93,7 @@ async function abgleich(){
       items=mische(items,fern);
       const da=new Map(fern.map(x=>[x.id,x.upd]));
       // erst nach dem Mischen: Ein auf einem anderen Gerät verschobener Termin zählt dann schon
-      raeumeAuf();
+      farbeHolen(); raeumeAuf();
       if(!items.some(x=>!(da.get(x.id)>=x.upd))) break;
       try{await lege(INDEX,await Krypto.zuJson(key,INDEX,items),r?.sha);break}
       catch(e){if(![409,422].includes(e.status)||v>4) throw e} // gleichzeitig geändert: neu lesen und mischen
@@ -119,7 +140,7 @@ const tagJetzt=()=>new Date(Date.now()-6*36e5).toLocaleDateString('sv-SE');
 const alt=t=>!!t.fertig||(!!t.datum&&t.datum<tagJetzt());
 const relTag=d=>{const n=Math.round((lokal(d)-lokal(new Date().toLocaleDateString('sv-SE')))/864e5);return n===0?'Heute':n===1?'Morgen':n>1&&n<7?'in '+n+' Tagen':''};
 const finde=id=>{const t=items.find(x=>x.id===id&&!x.del);return t&&Felder.alt(t)};
-function setze(t){t.upd=Math.max(Date.now(),(finde(t.id)?.upd||0)+1);items=items.filter(x=>x.id!==t.id).concat(t);sichere().then(abgleich)}
+function setze(t){t.upd=Math.max(Date.now(),(items.find(x=>x.id===t.id)?.upd||0)+1);items=items.filter(x=>x.id!==t.id).concat(t);sichere().then(abgleich)}
 
 /* ---------- Oberfläche ---------- */
 let tt=0;
@@ -367,18 +388,34 @@ async function start(){
 async function sperren(){key=null;items=[];entwurf=null;await kette.catch(()=>{});await del('key');ersetze(location.pathname,0);phase='start';start()}
 function info(){
   const th=localStorage.getItem(THEME)||'auto', akt=items.filter(t=>!t.del);
-  $('#main').innerHTML=`<div class="eng"><div class="card"><h2>Design</h2><div class="arten sonst">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,n])=>`<button data-th="${k}" class="${k===th?'on':''}" aria-pressed="${k===th}">${n}</button>`).join('')}</div></div>
+  $('#main').innerHTML=`<div class="eng"><div class="card"><h2>Design</h2><div class="arten sonst">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,n])=>`<button data-th="${k}" class="${k===th?'on':''}" aria-pressed="${k===th}">${n}</button>`).join('')}</div>
+      <div class="farbwahl"><div class="frad" id="rad" role="slider" tabindex="0" aria-label="Farbe wählen: Richtung ist der Farbton, Abstand zur Mitte die Kräftigkeit" aria-valuemin="0" aria-valuemax="359"><span class="knob" id="knob"></span></div>
+        <div><p class="note">Tippen oder ziehen: außen kräftig, zur Mitte hin grau.</p><button class="btn sec" id="std">Standard (Violett)</button></div></div></div>
     <div class="card"><h2>Hinzufügen</h2><p class="note" style="margin:0 4px">Mit + oben rechts, oder auf Android direkt aus Mail, Browser und Galerie: „Teilen“ und dann „Tickets“. Mehrere Dateien zusammen ergeben einen Eintrag mit mehreren Codes.</p></div>
     <div class="card"><h2>Sicherheit</h2><p class="note" style="margin:0 4px 14px">Titel, Codes und Originale werden auf dem Gerät mit AES-256 verschlüsselt. Im Repository „${esc(cfg.repo)}“ liegen nur unlesbare Dateien. Dieses Gerät bleibt entsperrt, bis es hier gesperrt wird. Originale von Events werden nach dem Tag nach dem Event gelöscht.</p>
       <div class="knoepfe unter"><button class="btn sec" id="sp">Jetzt sperren</button><button class="btn sec" id="pw">Passwort ändern</button><button class="btn sec" id="tk">GitHub-Schlüssel ändern</button></div></div>
     <p class="foot">${akt.length} ${akt.length===1?'Eintrag':'Einträge'}${up.length?', '+up.length+' Dateien warten auf Netz':''}<br><br>Erstellt von Ingo mit Claude</p></div>`;
   document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{localStorage.setItem(THEME,b.dataset.th);thema(b.dataset.th);info()});
+  farbrad();
   $('#sp').onclick=sperren;
   $('#tk').onclick=()=>{const d=$('#dlg');d.innerHTML=`<h3>GitHub-Schlüssel</h3><label for="nt">Neuer Schlüssel</label><input id="nt" type="password" autocomplete="off" placeholder="github_pat_…"><div class="knoepfe"><button class="btn sec" id="tNo">Abbrechen</button><button class="btn" id="tOk">Speichern</button></div>`;d.onclose=null;d.showModal();$('#tNo').onclick=()=>d.close();
     $('#tOk').onclick=()=>{const t=$('#nt').value.replace(/[\s"'„“]/g,'');if(!t)return;cfg={...cfg,token:t};localStorage.setItem(LS,JSON.stringify(cfg));d.close();zurueck();abgleich()}};
   $('#pw').onclick=()=>{const d=$('#dlg');d.innerHTML=`<h3>Passwort ändern</h3><label for="a0">Bisheriges Passwort</label><input id="a0" type="password" autocomplete="current-password"><label for="a1">Neues Passwort</label><input id="a1" type="password" autocomplete="new-password"><label for="a2">Neues Passwort wiederholen</label><input id="a2" type="password" autocomplete="new-password"><p class="err" id="aErr"></p><div class="knoepfe"><button class="btn sec" id="aNo">Abbrechen</button><button class="btn" id="aOk">Ändern</button></div>`;d.onclose=null;d.showModal();$('#aNo').onclick=()=>d.close();
     $('#aOk').onclick=async()=>{const b=$('#aOk'),err=s=>{$('#aErr').textContent=s;b.disabled=false},n=$('#a1').value;if(n.length<10)return err('Bitte mindestens 10 Zeichen.');if(n!==$('#a2').value)return err('Die neuen Passwörter sind verschieden.');b.disabled=true;
       try{const r=await lade('tresor.json');if(!r)throw new Error('tresor.json fehlt im Repository.');const t=await Krypto.wechseln(JSON.parse(new TextDecoder().decode(r.bytes)),$('#a0').value,n);await lege('tresor.json',new TextEncoder().encode(JSON.stringify(t,null,1)+'\n'),r.sha);tresor=t;await put('tresor',t);d.close();toast('Passwort geändert')}catch(x){err(x.message)}}};
+}
+
+function farbrad(){
+  const rad=$('#rad'), knob=$('#knob');
+  const zeig=()=>{const [h=275,k=60]=hs(),r=k/2,a=h*Math.PI/180;knob.style.left=50+r*Math.sin(a)+'%';knob.style.top=50-r*Math.cos(a)+'%';knob.style.background=`hsl(${h} ${75*k/100}% 32%)`;rad.setAttribute('aria-valuenow',h)};
+  const setz=w=>{localStorage.setItem(FARBE,w);thema(localStorage.getItem(THEME)||'auto');zeig()};
+  const nimm=e=>{const b=rad.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;setz(`hs:${Math.round(Math.atan2(x,-y)*180/Math.PI+360)%360},${Math.min(100,Math.round(Math.hypot(x,y)/(b.width/2)*100))}`)};
+  rad.onpointerdown=e=>{zieht=true;rad.setPointerCapture(e.pointerId);nimm(e)};
+  rad.onpointermove=e=>{if(zieht)nimm(e)};
+  rad.onpointerup=rad.onpointercancel=()=>{if(zieht){zieht=false;farbeMerken()}};
+  rad.onkeydown=e=>{const d={ArrowRight:5,ArrowUp:5,ArrowLeft:-5,ArrowDown:-5}[e.key];if(!d)return;e.preventDefault();const [h=275,k=60]=hs();setz(`hs:${(h+d+360)%360},${k}`);farbeMerken()};
+  $('#std').onclick=()=>{setz('');farbeMerken()};
+  zeig();
 }
 
 /* ---------- Von anderen Apps geteilte Dateien ---------- */
