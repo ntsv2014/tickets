@@ -24,7 +24,7 @@ const Import=(()=>{
   async function bild(c){
     if(c.img) return c.img;
     const z=await zxing();
-    const r=await z.writeBarcode(c.b?unb64(c.b):c.t,{format:c.f,scale:1,addQuietZones:true});
+    const r=await z.writeBarcode(c.b?unb64(c.b):c.t,{format:c.f,scale:1,addQuietZones:true,...(c.o?{options:c.o}:{})});
     if(r.error||!r.svg) throw new Error(r.error||'Code nicht darstellbar');
     // der Schreiber setzt keine viewBox; ohne sie würde der Code beim Vergrößern abgeschnitten
     const svg=new DOMParser().parseFromString(r.svg,'image/svg+xml').documentElement;
@@ -183,6 +183,8 @@ const Import=(()=>{
   const art=(f,b)=>b[0]===0x25&&b[1]===0x50?'pdf':b[0]===0x50&&b[1]===0x4b?'pkpass':/^image\//.test(f.type)||/\.(jpe?g|png|webp|gif|avif|heic)$/i.test(f.name)?'bild':'';
 
   // liest Dateien in den Entwurf d: {codes, art, titel, datum, …}; gibt [{name,typ,bytes}] zum Ablegen zurück
+  // eine Karte je Seite oder Foto: ihr Platz gehört zu ihrem Code
+  const sitzZu=(cs,z)=>{if(cs.length===1||cs.length===2&&cs[0].g){const o=Felder.sitz(z);if(o.platz||o.reihe||o.bereich)for(const c of cs)c.sitz=o}};
   async function dateien(files,d,melde=()=>{}){
     const anh=[]; const seiten=[]; let ohneText=false;
     for(const f of files){
@@ -199,15 +201,14 @@ const Import=(()=>{
             if(!z.length&&i<=3&&lang===2000){melde('Lese den Text …');try{z=await text(k)}catch{ohneText=true}}
             k.width=0; return px;
           });
-          // eine Seite je Karte: der Platz der Seite gehört zu ihrem Code
-          if(p.numPages>1&&(cs.length===1||cs.length===2&&cs[0].g)){const o=Felder.sitz(z);if(o.platz||o.reihe)for(const c of cs)c.sitz=o}
+          sitzZu(cs,z);
           seiten.push(z); d.codes.push(...cs);
         }
         p.loadingTask?.destroy?.();
         anh.push({name:f.name,typ:'application/pdf',bytes:b});
       }else if(a==='bild'){
         let bm; try{bm=await createImageBitmap(f)}catch{throw new Error('„'+f.name+'“ lässt sich nicht als Bild öffnen.')}
-        d.codes.push(...await alleCodes([2400,1200,...(Math.max(bm.width,bm.height)>2600?[5000]:[])],m=>pixel(bm,m))); melde('Lese den Text …'); try{seiten.push(await text(fuerText(bm)))}catch{ohneText=true} bm.close();
+        const cs=await alleCodes([2400,1200,...(Math.max(bm.width,bm.height)>2600?[5000]:[])],m=>pixel(bm,m)); d.codes.push(...cs); melde('Lese den Text …'); try{const z=await text(fuerText(bm)); seiten.push(z); sitzZu(cs,z)}catch{ohneText=true} bm.close();
         anh.push({name:f.name,typ:f.type||'image/jpeg',bytes:b});
       }else throw new Error('„'+f.name+'“ ist weder PDF noch Bild noch Wallet-Datei.');
     }
@@ -218,8 +219,9 @@ const Import=(()=>{
     // was bei allen Karten gleich ist (etwa Block und Reihe), gilt für den Eintrag, der Rest steht beim Code
     const mit=d.codes.filter(c=>c.sitz);
     if(mit.length){
-      const gl={}; for(const k of ['bereich','reihe','platz']){const w=mit[0].sitz[k];if(w&&d.art==='event'&&mit.every(c=>c.sitz[k]===w)){gl[k]=1;if(!d[k])d[k]=w}}
-      for(const c of mit){const o={...c.sitz};for(const k in gl)delete o[k];if(!c.l)c.l=Felder.sitzText(o);delete c.sitz}
+      const gl={}; for(const k of ['bereich','reihe','platz']){const w=mit[0].sitz[k];if(w&&d.art==='event'&&(!d[k]||d[k]===w)&&mit.every(c=>c.sitz[k]===w)){gl[k]=1;if(!d[k])d[k]=w}}
+      const eine=d.art!=='event'&&!d.platz&&mit.every(c=>c===mit[0]||c.g&&c.g===mit[0].g); if(eine) d.platz=d.art==='flug'?mit[0].sitz.platz||'':Felder.sitzText({...mit[0].sitz,bereich:''});
+      for(const c of mit){if(eine){delete c.sitz;continue} const o={...c.sitz};for(const k in gl)delete o[k];if(!c.l)c.l=Felder.sitzText(o);delete c.sitz}
     }
     d.art||='event';
     d.titel||=((anh.find(a=>a.typ==='application/pdf')?.name||'').replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ')).trim();

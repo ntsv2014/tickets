@@ -55,6 +55,16 @@ details.alt summary::after{content:" ▾"}details.alt[open] summary::after{conte
 .seite{flex:0 0 100%;scroll-snap-align:center;display:flex;flex-direction:column;justify-content:center;background:#fff}
 .seite .code{flex:none;width:100%}
 .seite .code+.code{padding-top:6px}
+.wer{background:#fff;color:#111;text-align:center;font-size:20px;font-weight:700;padding:16px 16px 0;overflow-wrap:anywhere}
+.wer+.code{padding-top:10px}
+#voll .seite{background:#fff}#voll .wer{font-size:30px}
+.gibqr{display:block;width:min(100%,320px);margin:0 auto 12px;background:#fff;border-radius:10px}
+.gastneu{display:flex;gap:8px;margin-top:8px}.gastneu input{flex:1}
+.karte{border-top:1px solid var(--line)}.karte .fc{border-top:0}.karte select{margin-top:6px}
+.stapel{max-height:40dvh;overflow:auto}.stapel .fc span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini{width:44px;height:44px;display:grid;place-items:center;flex:none;color:var(--acc)}.mini img{width:44px;height:44px;object-fit:cover;border-radius:6px}
+.haken{display:flex;align-items:center;gap:12px;min-height:46px;margin-top:14px;color:var(--fg);font-size:16px}.haken input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--acc)}
+a.btn{text-decoration:none}
 .punkte{background:#fff;color:#444;text-align:center;font-size:14px;padding:0 0 12px}
 .felder{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;padding:16px}
 .felder div.ganz{grid-column:1/-1}
