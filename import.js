@@ -47,7 +47,10 @@ const Import=(()=>{
     const rs=await z.readBarcodes(img,{tryHarder:true,tryRotate:true,tryInvert:true,tryDownscale:true,maxNumberOfSymbols:20});
     for(const r of rs){
       if(!r.isValid||!r.bytes.length) continue;
-      const c={f:r.format,t:r.text,b:ascii(r.text)&&r.text.length===r.bytes.length?null:b64(r.bytes),l:''};
+      // kurze Strichcodes dieser Arten sind meist Fehltreffer in Text oder Grafik
+      if(/^(ITF|Codabar)/.test(r.format)&&r.text.length<6||LINEAR.test(r.format)&&r.lineCount<2) continue;
+      const c={f:r.format,t:r.text,b:ascii(r.text)&&r.text.length===r.bytes.length?null:b64(r.bytes),l:''}, P=r.position;
+      c.p=[(P.topLeft.x+P.bottomRight.x)/2/img.width,(P.topLeft.y+P.bottomRight.y)/2/img.height];
       // Gegenprobe: der neu gezeichnete Code muss genau denselben Inhalt haben, sonst das Originalbild behalten
       let ok=false;
       try{
@@ -59,6 +62,20 @@ const Import=(()=>{
       out.push(c);
     }
     return out;
+  }
+  // liest in mehreren Größen, bis QR-Code und Strichcode gefunden sind; gehören beide zusammen, bekommen sie dieselbe Gruppe g
+  async function alleCodes(groessen,hole){
+    const cs=[];
+    for(const m of groessen){
+      for(const c of await lies(await hole(m))) if(!cs.some(x=>x.f===c.f&&(x.b||x.t)===(c.b||c.t))) cs.push(c);
+      if(cs.some(c=>LINEAR.test(c.f))&&cs.some(c=>!LINEAR.test(c.f))) break;
+    }
+    const li=cs.filter(c=>LINEAR.test(c.f)), ma=cs.filter(c=>!LINEAR.test(c.f));
+    if(li.length&&li.length===ma.length) for(const m of ma){
+      const n=li.filter(c=>!c.g).sort((a,b)=>Math.hypot(a.p[0]-m.p[0],a.p[1]-m.p[1])-Math.hypot(b.p[0]-m.p[0],b.p[1]-m.p[1]))[0]; m.g=n.g=Krypto.id();
+    }
+    for(const c of cs) delete c.p;
+    return cs;
   }
   async function pixel(quelle,max){
     const s=Math.min(1,max/Math.max(quelle.width,quelle.height)), c=new OffscreenCanvas(Math.round(quelle.width*s),Math.round(quelle.height*s)), g=c.getContext('2d',{willReadFrequently:true});
@@ -145,8 +162,10 @@ const Import=(()=>{
     const rd=j.relevantDate||j.relevantDates?.[0]?.date||j.relevantDates?.[0]?.startDate, dt=d.art==='gutschein'?j.expirationDate:rd;
     if(dt&&!d.datum){const x=new Date(dt);if(!isNaN(x)){d.datum=x.toLocaleDateString('sv-SE');if(d.art!=='gutschein')d.zeit=x.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}}
     const find=re=>F.find(f=>re.test(f.k)||re.test(f.l))?.v;
-    d.platz||=find(/seat|sitz|platz/i)||''; if(d.art==='event') d.ort||=find(/venue|location|\bort\b|spielort/i)||'';
-    d.notiz=[d.notiz,F.filter(f=>![d.titel,d.platz,d.ort].includes(f.v)).map(f=>(f.l?f.l+': ':'')+f.v).join('\n')].filter(Boolean).join('\n\n');
+    {const s=find(/seat|sitz|platz/i)||'';
+      if(d.art==='event'){const o=Felder.sitz([{s,x:0,y:0,h:9}]);d.bereich||=find(/section|block|bereich|sektor/i)||o.bereich||'';d.reihe||=find(/\brow\b|^row|reihe/i)||o.reihe||'';d.platz||=o.platz||(/^.*,\s*(\w+)$/.exec(s)?.[1])||s}
+      else d.platz||=s} if(d.art==='event') d.ort||=find(/venue|location|\bort\b|spielort/i)||'';
+    d.notiz=[d.notiz,F.filter(f=>![d.titel,d.platz,d.ort,d.bereich,d.reihe].includes(f.v)).map(f=>(f.l?f.l+': ':'')+f.v).join('\n')].filter(Boolean).join('\n\n');
     const seen=new Set();
     for(const c of j.barcodes?.length?j.barcodes.slice(0,1):[j.barcode]){
       if(!c?.message||seen.has(c.message)) continue; seen.add(c.message);
@@ -175,24 +194,33 @@ const Import=(()=>{
         for(let i=1;i<=Math.min(p.numPages,20);i++){
           const s=await p.getPage(i), c=await s.getTextContent();
           let z=pdfZeilen(c.items);
-          let cs=[]; for(const lang of [2000,3400]){const k=await seite(s,lang);cs=await lies(k.getContext('2d').getImageData(0,0,k.width,k.height));if(!z.length&&i<=3&&lang===2000){melde('Lese den Text …');try{z=await text(k)}catch{ohneText=true}}k.width=0;if(cs.length)break}
+          const cs=await alleCodes([2000,3400],async lang=>{
+            const k=await seite(s,lang), px=k.getContext('2d').getImageData(0,0,k.width,k.height);
+            if(!z.length&&i<=3&&lang===2000){melde('Lese den Text …');try{z=await text(k)}catch{ohneText=true}}
+            k.width=0; return px;
+          });
           // eine Seite je Karte: der Platz der Seite gehört zu ihrem Code
-          if(cs.length===1&&p.numPages>1) cs[0].l=Felder.platz(z);
+          if(p.numPages>1&&(cs.length===1||cs.length===2&&cs[0].g)){const o=Felder.sitz(z);if(o.platz||o.reihe)for(const c of cs)c.sitz=o}
           seiten.push(z); d.codes.push(...cs);
         }
         p.loadingTask?.destroy?.();
         anh.push({name:f.name,typ:'application/pdf',bytes:b});
       }else if(a==='bild'){
         let bm; try{bm=await createImageBitmap(f)}catch{throw new Error('„'+f.name+'“ lässt sich nicht als Bild öffnen.')}
-        let cs=[]; for(const m of [2400,1200,5000]){cs=await lies(await pixel(bm,m));if(cs.length)break}
-        d.codes.push(...cs); melde('Lese den Text …'); try{seiten.push(await text(fuerText(bm)))}catch{ohneText=true} bm.close();
+        d.codes.push(...await alleCodes([2400,1200,...(Math.max(bm.width,bm.height)>2600?[5000]:[])],m=>pixel(bm,m))); melde('Lese den Text …'); try{seiten.push(await text(fuerText(bm)))}catch{ohneText=true} bm.close();
         anh.push({name:f.name,typ:f.type||'image/jpeg',bytes:b});
       }else throw new Error('„'+f.name+'“ ist weder PDF noch Bild noch Wallet-Datei.');
     }
-    const seen=new Set(); d.codes=d.codes.filter(c=>{const k=c.f+'|'+(c.b||c.t);return seen.has(k)?false:seen.add(k)});
+    // erneut gelesene Codes nicht doppelt führen, aber die Zuordnung zum Strichcode übernehmen
+    const seen=new Map(); d.codes=d.codes.filter(c=>{const k=c.f+'|'+(c.b||c.t),da=seen.get(k);if(da){da.g??=c.g;return false}seen.set(k,c);return true});
     for(const c of d.codes){const k=bordkarte(c.t);if(k){const {l,...r}=k;c.l=c.l||l;for(const x in r)if(!d[x])d[x]=r[x]}}
-    if(d.codes.length===1&&d.codes[0].l&&/Platz|Reihe/.test(d.codes[0].l)){if(!d.platz)d.platz=d.codes[0].l;d.codes[0].l=''}
     if(seiten.some(z=>z.length)) Felder.fuelle(seiten,d);
+    // was bei allen Karten gleich ist (etwa Block und Reihe), gilt für den Eintrag, der Rest steht beim Code
+    const mit=d.codes.filter(c=>c.sitz);
+    if(mit.length){
+      const gl={}; for(const k of ['bereich','reihe','platz']){const w=mit[0].sitz[k];if(w&&d.art==='event'&&mit.every(c=>c.sitz[k]===w)){gl[k]=1;if(!d[k])d[k]=w}}
+      for(const c of mit){const o={...c.sitz};for(const k in gl)delete o[k];if(!c.l)c.l=Felder.sitzText(o);delete c.sitz}
+    }
     d.art||='event';
     d.titel||=((anh.find(a=>a.typ==='application/pdf')?.name||'').replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ')).trim();
     anh.ohneText=ohneText; return anh;

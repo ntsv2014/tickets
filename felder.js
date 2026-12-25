@@ -41,16 +41,23 @@ const Felder=(()=>{
     return '';
   }
   const FREI=/\S/;
-  const SITZ=[['Block','Block|Sektor|Section'],['Reihe','Reihe|Row'],['Tisch','Tisch'],['Wagen','Wagen|Wg\\.?|Coach'],['Platz','Platz|Sitzplatz|Sitz|Seat|Pl\\.?']];
-  function platz(z){
-    const t=z.map(a=>a.s).join('\n'), W='[A-Z]{0,2}\\d{1,4}[A-Z]?', out=[];
+  const SITZ=[['bereich','Block|Bereich|Sektor|Section|Area'],['reihe','Reihe|Row'],['tisch','Tisch'],['wagen','Wagen|Wg\\.?|Coach'],['platz','Platz|Sitzplatz|Sitz|Seat|Pl\\.?']];
+  const NAME={reihe:'Reihe',tisch:'Tisch',wagen:'Wagen',platz:'Platz'};
+  const ZONE=/(?<!\p{L})((?:Hoch)?Parkett(?: (?:links|rechts|mitte))?|Innenraum(?: \p{L}+)?|(?:Front of Stage)|Stehplatz|Stehplätze|(?:Ober|Unter|Mittel)rang|\d\. ?Rang(?: (?:links|rechts|mitte))?|Balkon|Loge(?: \d+)?|Galerie|Empore)(?!\p{L})/iu;
+  // Angaben zum Sitz: {bereich, reihe, tisch, wagen, platz}
+  function sitz(z){
+    const t=z.map(a=>a.s).join('\n'), W='[A-Z]{0,2}\\d{1,4}[A-Z]?', o={};
     for(const [n,l] of SITZ){
-      const alle=n==='Block'||n==='Reihe'?W+'|[A-Z]{1,2}':W;
-      const m=t.match(new RegExp('(?:^|[^\\p{L}])(?:'+l.replace(/[A-Za-z]/g,c=>'['+c.toUpperCase()+c.toLowerCase()+']')+')[ \\t]*[:.]?[ \\t]*('+alle+')(?![\\p{L}\\d])','u'));
-      const w=m?.[1]||feld(z,l,new RegExp('^(?:'+alle+')$')); if(w) out.push(n+' '+w);
+      const alle=n==='bereich'||n==='reihe'?W+'|[A-Z]{1,2}':W;
+      const m=t.match(new RegExp('(?:^|[^\\p{L}])('+l.replace(/[A-Za-z]/g,c=>'['+c.toUpperCase()+c.toLowerCase()+']')+')[ \\t]*[:.]?[ \\t]*('+alle+')(?![\\p{L}\\d])','u'));
+      const w=m?.[2]||feld(z,l,new RegExp('^(?:'+alle+')$')); if(w) o[n]=n==='bereich'&&/^block$/i.test(m?.[1]||'Block')?'Block '+w:w;
     }
-    return out.length===1&&/^Block/.test(out[0])?'':out.join(', ');
+    if(!o.bereich){const f=feld(z,'Bereich|Sektor|Area',/^\p{L}[\p{L}\d .-]{2,24}$/u);o.bereich=f||t.match(ZONE)?.[1]||''}
+    if(!o.bereich&&o.tisch) o.bereich='Tisch '+o.tisch;
+    if(o.bereich&&!/^Block|^Tisch/.test(o.bereich)&&/^[A-Z\d]{1,5}$/.test(o.bereich)&&/block/i.test(t)) o.bereich='Block '+o.bereich;
+    return o;
   }
+  const sitzText=o=>[o.bereich,...['reihe','wagen','platz'].map(k=>o[k]&&NAME[k]+' '+o[k])].filter(Boolean).join(', ');
   const KEIN_TITEL=/ticket|boarding|bordkarte|bestell|rechnung|www\.|https?:|@|€|\buhr\b|^datum|seite \d|google|wallet|einlass|eintrittskarte|print|herzlich|vielen dank|gültig|buchung|auftrag|gutscheincode|\bpin\b|preis|reihe|platz|scannen|strichcode|barcode|fahrkarte|reiseplan/i;
   const saeubern=s=>s.replace(/[|_~»«"“”„©®*]+/g,' ').replace(/\s+/g,' ').replace(/^[\s\-–.,:]+|[\s\-–.,:]+$/g,'').trim();
   function titel(z,g){
@@ -78,7 +85,11 @@ const Felder=(()=>{
       setze('datum',t?.d);
       const label=feld(z,'beginn|start|uhrzeit|abflug|abfahrt|departure|showtime|zeit',/\d[:.]\d\d/), nach=txt.match(/(?:beginn|abflug|abfahrt|start|departure|\bab)\b[^\d\n]{0,12}(\d{1,2}[:.]\d\d)/i), vor=txt.match(/(\d{1,2}[:.]\d\d)(?:\s?Uhr)?\s*(?:beginn|abflug|abfahrt)/i);
       setze('zeit',zeitIn(nach?.[1]||label||vor?.[1]||'')||t?.z||(d.datum&&(txt.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\s?Uhr/)?zeitIn(txt):'')));
-      setze('platz',d.codes?.some(c=>c.l&&/Platz|Reihe/.test(c.l))?'':platz(z));
+      if(!d.codes?.some(c=>c.sitz)){
+        const o=sitz(z);
+        if(d.art==='event'){for(const k of ['bereich','reihe','platz'])setze(k,o[k])}
+        else setze('platz',d.art==='flug'?o.platz:sitzText({wagen:o.wagen,reihe:o.reihe,platz:o.platz}));
+      }
       const ein=txt.match(/(?:einlass|einlaß|doors)\D{0,14}(\d{1,2}[:.]\d\d)/i); if(ein&&!d.notiz) d.notiz='Einlass '+ein[1].replace('.',':')+' Uhr';
     }
     if(!d.titel&&d.art==='flug'){
@@ -99,5 +110,7 @@ const Felder=(()=>{
     const nm=txt.match(new RegExp('(?:'+NR+')\\s*[:#.]?[ \\t]*([A-Z0-9][A-Z0-9 -]{3,28}[A-Z0-9])(?![\\p{L}\\d])','iu')), ok=s=>/\d/.test(s)||/^[A-Z]{6}$/.test(s);
     if(nm&&ok(nm[1])&&!/[a-z]{3}/.test(nm[1])) setze('nr',nm[1].trim()); else setze('nr',feld(z,NR,/^(?=.*\d|[A-Z]{6}$)[A-Z0-9][A-Z0-9 -]{3,28}$/));
   }
-  return {fuelle,platz};
+  // Einträge aus der ersten Fassung hatten nur ein Feld „Platz“
+  const alt=t=>{if(t.art!=='event'||t.reihe!=null||!/Reihe|Block|,/.test(t.platz||''))return t;const o=sitz(t.platz.split(/,\s*/).map((s,i)=>({s,x:0,y:i*99,h:9})));return o.platz||o.reihe||o.bereich?{...t,bereich:o.bereich||'',reihe:o.reihe||'',platz:o.platz||(t.platz.split(/,\s*/).find(x=>/^\d{1,4}$/.test(x))||'')}:t};
+  return {fuelle,sitz,sitzText,alt};
 })();

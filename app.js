@@ -29,7 +29,9 @@ const shopKey=()=>read('einkauf.cfg')?.token||'';
 if(!cfg&&shopKey()){cfg={owner:'ntsv2014',repo:'tickets-daten',token:shopKey()};localStorage.setItem(LS,JSON.stringify(cfg))}
 let key=null, tresor=null, items=[], up=[], weg=[], filter='alle', entwurf=null, geteilt=[], fehler='', laeuft=false, nochmal=false, phase='start', gezeigt='';
 
-const thema=t=>{if(t==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t};
+const thema=t=>{if(t==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t;
+  document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--hdr').trim()||'#3d2352'};
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>thema(localStorage.getItem(THEME)||'auto'));
 thema(localStorage.getItem(THEME)||'auto');
 
 /* ---------- GitHub ---------- */
@@ -69,6 +71,8 @@ async function abgleich(){
       if(!key) throw new Error('');
       items=mische(items,fern);
       const da=new Map(fern.map(x=>[x.id,x.upd]));
+      // erst nach dem Mischen: Ein auf einem anderen Gerät verschobener Termin zählt dann schon
+      raeumeAuf();
       if(!items.some(x=>!(da.get(x.id)>=x.upd))) break;
       try{await lege(INDEX,await Krypto.zuJson(key,INDEX,items),r?.sha);break}
       catch(e){if(![409,422].includes(e.status)||v>4) throw e} // gleichzeitig geändert: neu lesen und mischen
@@ -85,8 +89,19 @@ async function abgleich(){
   // nur neu zeichnen, wenn sich etwas geändert hat; ein offenes Formular bleibt unberührt
   if(phase==='offen'&&!entwurf&&location.hash!=='#info'&&(vorher!==JSON.stringify(items)||(fehler!==alterFehler&&!location.hash))) zeichne(); else kopf();
 }
+// Originale von Events: am Tag nach dem Event noch da, danach gelöscht. Der Eintrag selbst bleibt.
+function raeumeAuf(){
+  const g=new Date();g.setDate(g.getDate()-1);const gestern=g.toLocaleDateString('sv-SE');
+  items=items.map(t=>{
+    if(t.del||t.art!=='event'||!t.datum||t.datum>=gestern||!t.dateien?.length||entwurf?.id===t.id) return t;
+    const ids=t.dateien.map(d=>d.id); weg.push(...ids); up=up.filter(x=>!ids.includes(x));
+    return {...t,dateien:[],upd:Math.max(Date.now(),t.upd+1)};
+  });
+}
 // Anhänge anstehender Tickets im Voraus holen, damit sie ohne Netz da sind
 async function vorrat(){
+  // Kopien auf diesem Gerät löschen, die zu keinem Eintrag mehr gehören
+  try{for(const k of await kv('readonly',s=>s.getAllKeys())) if(String(k).startsWith('f:')&&!up.includes(k.slice(2))&&!items.some(t=>t.dateien?.some(d=>d.id===k.slice(2)))) await del(k)}catch{}
   try{for(const t of items) if(!t.del&&!alt(t)) for(const d of t.dateien||[]) await anhang(d.id,true)}catch{}
 }
 async function anhang(id,nurHolen){
@@ -103,7 +118,7 @@ const dKurz=d=>{const x=lokal(d);return x.toLocaleDateString('de-DE',{weekday:'s
 const tagJetzt=()=>new Date(Date.now()-6*36e5).toLocaleDateString('sv-SE');
 const alt=t=>!!t.fertig||(!!t.datum&&t.datum<tagJetzt());
 const relTag=d=>{const n=Math.round((lokal(d)-lokal(new Date().toLocaleDateString('sv-SE')))/864e5);return n===0?'Heute':n===1?'Morgen':n>1&&n<7?'in '+n+' Tagen':''};
-const finde=id=>items.find(x=>x.id===id&&!x.del);
+const finde=id=>{const t=items.find(x=>x.id===id&&!x.del);return t&&Felder.alt(t)};
 function setze(t){t.upd=Math.max(Date.now(),(finde(t.id)?.upd||0)+1);items=items.filter(x=>x.id!==t.id).concat(t);sichere().then(abgleich)}
 
 /* ---------- Oberfläche ---------- */
@@ -161,17 +176,24 @@ function liste(){
     `<p class="foot" id="stand">${stand()}</p>`;
   $('#erst')&&($('#erst').onclick=neu);
 }
+// Barcode und QR-Code derselben Karte stehen untereinander; jede Gruppe ist eine Seite zum Wischen
+function gruppen(cs){
+  const out=[], lin=c=>Import.linear(c.f), zwei=cs.length===2&&!cs[0].g&&!cs[1].g&&lin(cs[0])!==lin(cs[1]);
+  cs.forEach((c,i)=>{const g=zwei?'z':c.g, da=g&&out.find(x=>x.g===g);if(da)da.i.push(i);else out.push({g,i:[i]})});
+  for(const x of out) x.i.sort((a,b)=>lin(cs[a])-lin(cs[b]));
+  return out.map(x=>x.i);
+}
 const klasse=c=>/PDF417/i.test(c.f)?'pdf417':Import.linear(c.f)?'breit':'';
-function codesHtml(t){return t.codes.map((c,i)=>`<button class="code ${klasse(c)}" data-i="${i}" aria-label="Code groß zeigen"><img alt="${esc(c.f)}" data-c="${i}">${c.l?`<small>${esc(c.l)}</small>`:''}${Import.linear(c.f)||(t.art==='gutschein'&&c.t.length<=30)?`<small>${esc(c.t)}</small>`:''}</button>`).join('')}
+function codeHtml(t,i,l=true){const c=t.codes[i];return `<button class="code ${klasse(c)}" data-i="${i}" aria-label="Code groß zeigen"><img alt="${esc(c.f)}" data-c="${i}">${l&&c.l?`<small>${esc(c.l)}</small>`:''}${Import.linear(c.f)||(t.art==='gutschein'&&c.t.length<=30)?`<small>${esc(c.t)}</small>`:''}</button>`}
 async function male(el,codes){for(const im of el.querySelectorAll('img[data-c]')) try{im.src=await Import.bild(codes[+im.dataset.c])}catch{im.replaceWith('Code lässt sich nicht zeichnen, bitte das Original zeigen.')}}
 function zaehler(box,anz,out){box.addEventListener('scroll',()=>{out.textContent=Math.round(box.scrollLeft/box.clientWidth)+1+' / '+anz},{passive:true})}
 function ansicht(t){
   const g=t.art==='gutschein', f=(l,v,c='')=>v||v===0?`<div class="${c}"><span>${l}</span><b>${esc(v)}</b></div>`:'';
-  const n=t.codes.length;
+  const G=gruppen(t.codes), n=G.length, ev=t.art==='event', frist=ev&&t.datum&&t.dateien?.length?lokal(t.datum):null; frist?.setDate(frist.getDate()+1);
   $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}"><div class="kopf"><b>${esc(t.titel)}</b>${t.datum?`<span>${g?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
-    ${n?`<div class="codes" id="codes">${codesHtml(t)}</div>${n>1?`<div class="punkte" id="zahl">1 / ${n}</div>`:''}`:''}
-    <div class="felder">${g?f('Restwert',t.rest!=null?eur.format(t.rest):'')+f('Ursprünglich',t.wert!=null&&t.wert!==t.rest?eur.format(t.wert):'')+f('PIN',t.pin):''}${f(t.art==='event'?'Ort':'Ort / Gate',g?'':t.ort,'ganz')}${f('Platz',t.platz)}${f(g?'Gutscheinnummer':'Buchungsnummer',t.nr,g?'ganz':'')}${f('Notiz',t.notiz,'ganz txt')}</div>
-    ${(t.dateien||[]).map((d,i)=>`<button class="zeile" data-d="${i}">${ico(d.typ.startsWith('image/')?I.kamera:I.datei)}<span>${esc(d.name)}</span></button>`).join('')}</div>
+    ${n?`<div class="codes" id="codes">${G.map(g=>`<div class="seite">${g.map((i,k)=>codeHtml(t,i,k===g.length-1||t.codes[i].l!==t.codes[g[g.length-1]].l)).join('')}</div>`).join('')}</div>${n>1?`<div class="punkte" id="zahl">1 / ${n}</div>`:''}`:''}
+    <div class="felder">${g?f('Restwert',t.rest!=null?eur.format(t.rest):'')+f('Ursprünglich',t.wert!=null&&t.wert!==t.rest?eur.format(t.wert):'')+f('PIN',t.pin):''}${f(t.art==='event'?'Ort':'Ort / Gate',g?'':t.ort,'ganz')}${ev?[['Bereich',t.bereich],['Reihe',t.reihe],['Platz',t.platz]].some(x=>x[1])?`<div class="drei ganz">${f('Bereich',t.bereich)+f('Reihe',t.reihe)+f('Platz',t.platz)}</div>`:'':f('Platz',t.platz)}${f('Notiz',t.notiz,'ganz txt')}${f(g?'Gutscheinnummer':'Buchungsnummer',t.nr,'ganz')}</div>
+    ${(t.dateien||[]).map((d,i)=>`<button class="zeile" data-d="${i}">${ico(d.typ.startsWith('image/')?I.kamera:I.datei)}<span>${esc(d.name)}</span></button>`).join('')}</div>${frist?`<p class="foot" style="margin:-4px 0 14px">Original verfügbar bis ${frist.toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})}</p>`:''}
     <div class="knoepfe">${g&&t.rest!=null&&!t.fertig?'<button class="btn" id="ein">Einlösen</button>':''}<button class="btn sec" id="fertig">${t.fertig?'Wieder aktiv':g?'Aufgebraucht':'Benutzt'}</button></div></div>`;
   if(!$('.felder').children.length) $('.felder').remove();
   if(n){male($('#codes'),t.codes);if(n>1)zaehler($('#codes'),n,$('#zahl'));document.querySelectorAll('.code').forEach(b=>b.onclick=()=>gross(t,+b.dataset.i))}
@@ -198,7 +220,7 @@ let vollUrl='';
 function vollZu(){const v=$('#voll');if(v.hidden)return;v.hidden=true;v.innerHTML='';if(vollUrl)URL.revokeObjectURL(vollUrl);vollUrl='';document.body.style.overflow='';if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}
 function vollAuf(html){const v=$('#voll');v.innerHTML=`<button class="ib zu" aria-label="Schließen">${ico(I.x,24,2)}</button>`+html;v.hidden=false;document.body.style.overflow='hidden';history.pushState({t:++tief},'');v.querySelector('.zu').onclick=()=>history.back();v.querySelector('.zu').focus();return v}
 function gross(t,i){
-  const v=vollAuf(`<div class="codes">${codesHtml(t)}</div>${t.codes.length>1?`<div class="punkte">${i+1} / ${t.codes.length}</div>`:''}`), c=v.querySelector('.codes');
+  const v=vollAuf(`<div class="codes">${t.codes.map((c,k)=>codeHtml(t,k)).join('')}</div>${t.codes.length>1?`<div class="punkte">${i+1} / ${t.codes.length}</div>`:''}`), c=v.querySelector('.codes');
   male(c,t.codes); c.scrollLeft=i*c.clientWidth; if(t.codes.length>1) zaehler(c,t.codes.length,v.querySelector('.punkte'));
   c.querySelectorAll('.code').forEach(b=>b.onclick=()=>history.back());
   v.requestFullscreen?.().catch(()=>{});
@@ -219,7 +241,7 @@ async function weiter(f){
 }
 
 /* ---------- Hinzufügen und Bearbeiten ---------- */
-const leer=()=>({neu:true,id:Krypto.id(),art:'',titel:'',datum:'',zeit:'',ort:'',platz:'',nr:'',pin:'',wert:null,rest:null,notiz:'',codes:[],dateien:[],anh:[],raus:[]});
+const leer=()=>({neu:true,id:Krypto.id(),art:'',titel:'',datum:'',zeit:'',ort:'',bereich:'',reihe:'',platz:'',nr:'',pin:'',wert:null,rest:null,notiz:'',codes:[],dateien:[],anh:[],raus:[]});
 function neu(){
   const d=$('#dlg');
   d.innerHTML=`<h3>Hinzufügen</h3><button class="wahl" id="w1">${ico(I.datei)}<span>PDF, Bild oder Wallet-Datei</span></button><button class="wahl" id="w2">${ico(I.kamera)}<span>Foto aufnehmen</span></button><button class="wahl" id="w3">${ico(I.stift)}<span>Von Hand eingeben</span></button><div class="knoepfe"><button class="btn sec" id="w0">Abbrechen</button></div>`;
@@ -242,7 +264,7 @@ async function hinein(files){
 $('#pick').onchange=$('#cam').onchange=e=>{const f=[...e.target.files];e.target.value='';hinein(f)};
 function uebernimm(){
   const e=entwurf, v=id=>$('#'+id)?.value.trim()??'';
-  for(const k of ['titel','datum','zeit','ort','platz','nr','pin','notiz']) if($('#'+k)) e[k]=v(k);
+  for(const k of ['titel','datum','zeit','ort','bereich','reihe','platz','nr','pin','notiz']) if($('#'+k)) e[k]=v(k);
   if($('#wert')){e.wertTxt=v('wert');e.restTxt=v('rest')}
   document.querySelectorAll('[data-l]').forEach(x=>e.codes[+x.dataset.l].l=x.value.trim());
 }
@@ -254,8 +276,9 @@ function formular(){
     ${inp('titel',g?'Geschäft oder Bezeichnung':'Titel')}
     <div class="zwei">${inp('datum',g?'Gültig bis':'Datum','type="date"')}${g?inp('pin','PIN','inputmode="numeric"'):inp('zeit','Uhrzeit','type="time"')}</div>
     ${g?`<div class="zwei"><div><label for="wert">Wert in €</label><input id="wert" inputmode="decimal" autocomplete="off" value="${esc(e.wertTxt??betrag(e.wert))}"></div><div><label for="rest">Restwert in €</label><input id="rest" inputmode="decimal" autocomplete="off" value="${esc(e.restTxt??betrag(e.rest))}"></div></div>`:inp('ort',e.art==='event'?'Ort':'Ort / Gate')}
-    ${g?inp('nr','Gutscheinnummer'):`<div class="zwei">${inp('platz','Platz')}${inp('nr','Buchungsnummer')}</div>`}
+    ${g?inp('nr','Gutscheinnummer'):e.art==='event'?`<div class="drei">${inp('bereich','Bereich')}${inp('reihe','Reihe')}${inp('platz','Platz')}</div>`:inp('platz','Platz')}
     <label for="notiz">Notiz</label><textarea id="notiz" rows="3">${esc(e.notiz)}</textarea>
+    ${g?'':inp('nr','Buchungsnummer')}
     <label>Codes</label>${e.codes.map((c,i)=>`<div class="fc"><div class="bild"><img data-c="${i}" alt=""></div><input data-l="${i}" value="${esc(c.l)}" placeholder="Name oder Platz" aria-label="Bezeichnung für Code ${i+1}" autocomplete="off"><button type="button" class="ib" style="background:none;color:var(--mute)" data-cx="${i}" aria-label="Code entfernen">${ico(I.weg,22)}</button></div>`).join('')}
     <button type="button" class="btn sec" id="cneu" style="width:100%">Code eintippen</button>
     <label>Originale</label>${[...e.dateien.map((d,i)=>['d'+i,d.name]),...e.anh.map((d,i)=>['a'+i,d.name])].map(([k,n])=>`<div class="fc"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(n)}</span><button type="button" class="ib" style="background:none;color:var(--mute)" data-dx="${k}" aria-label="Datei entfernen">${ico(I.weg,22)}</button></div>`).join('')}
@@ -287,8 +310,11 @@ async function speichern(){
   if(e.art==='gutschein'){
     const w=zahl(e.wertTxt??betrag(e.wert)), r=zahl(e.restTxt??betrag(e.rest));
     if(Number.isNaN(w)||Number.isNaN(r)){err('Bitte beim Wert nur einen Betrag eingeben, zum Beispiel 25,00.');return}
-    e.wert=w; e.rest=r??w; e.zeit=e.ort=e.platz='';
-  }else{e.wert=e.rest=null;e.pin=''}
+    e.wert=w; e.rest=r??w; e.zeit=e.ort=e.bereich=e.reihe=e.platz='';
+  }else{
+    e.wert=e.rest=null;e.pin='';
+    if(e.art!=='event'){e.platz=[e.bereich,e.reihe&&'Reihe '+e.reihe,e.platz].filter(Boolean).join(', ');e.bereich=e.reihe=''}
+  }
   const b=$('#f button[type=submit]'); b.disabled=true;
   try{
     for(const a of e.anh){await put('f:'+a.id,await Krypto.zu(key,'dateien/'+a.id+'.enc',a.bytes));up.push(a.id);e.dateien.push({id:a.id,name:a.name,typ:a.typ,gr:a.bytes.length})}
@@ -341,9 +367,9 @@ async function start(){
 async function sperren(){key=null;items=[];entwurf=null;await kette.catch(()=>{});await del('key');ersetze(location.pathname,0);phase='start';start()}
 function info(){
   const th=localStorage.getItem(THEME)||'auto', akt=items.filter(t=>!t.del);
-  $('#main').innerHTML=`<div class="eng"><div class="card"><h2>Hinzufügen</h2><p class="note" style="margin:0 4px">Mit + oben rechts, oder auf Android direkt aus Mail, Browser und Galerie: „Teilen“ und dann „Tickets“. Mehrere Dateien zusammen ergeben einen Eintrag mit mehreren Codes.</p></div>
-    <div class="card"><h2>Design</h2><div class="arten sonst">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,n])=>`<button data-th="${k}" class="${k===th?'on':''}" aria-pressed="${k===th}">${n}</button>`).join('')}</div></div>
-    <div class="card"><h2>Sicherheit</h2><p class="note" style="margin:0 4px 14px">Titel, Codes und Originale werden auf dem Gerät mit AES-256 verschlüsselt. Im Repository „${esc(cfg.repo)}“ liegen nur unlesbare Dateien. Dieses Gerät bleibt entsperrt, bis es hier gesperrt wird.</p>
+  $('#main').innerHTML=`<div class="eng"><div class="card"><h2>Design</h2><div class="arten sonst">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,n])=>`<button data-th="${k}" class="${k===th?'on':''}" aria-pressed="${k===th}">${n}</button>`).join('')}</div></div>
+    <div class="card"><h2>Hinzufügen</h2><p class="note" style="margin:0 4px">Mit + oben rechts, oder auf Android direkt aus Mail, Browser und Galerie: „Teilen“ und dann „Tickets“. Mehrere Dateien zusammen ergeben einen Eintrag mit mehreren Codes.</p></div>
+    <div class="card"><h2>Sicherheit</h2><p class="note" style="margin:0 4px 14px">Titel, Codes und Originale werden auf dem Gerät mit AES-256 verschlüsselt. Im Repository „${esc(cfg.repo)}“ liegen nur unlesbare Dateien. Dieses Gerät bleibt entsperrt, bis es hier gesperrt wird. Originale von Events werden nach dem Tag nach dem Event gelöscht.</p>
       <div class="knoepfe unter"><button class="btn sec" id="sp">Jetzt sperren</button><button class="btn sec" id="pw">Passwort ändern</button><button class="btn sec" id="tk">GitHub-Schlüssel ändern</button></div></div>
     <p class="foot">${akt.length} ${akt.length===1?'Eintrag':'Einträge'}${up.length?', '+up.length+' Dateien warten auf Netz':''}<br><br>Erstellt von Ingo mit Claude</p></div>`;
   document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{localStorage.setItem(THEME,b.dataset.th);thema(b.dataset.th);info()});
