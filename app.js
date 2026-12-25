@@ -233,9 +233,9 @@ async function hinein(files){
   const d=entwurf||leer(), form=location.hash==='#form'&&entwurf; if(form) uebernimm();
   toast('Lese '+(files.length>1?files.length+' Dateien':'Datei')+' …'); clearTimeout(tt);
   try{
-    const vor=d.codes.length, a=await Import.dateien(files,d);
+    const vor=d.codes.length, a=await Import.dateien(files,d,s=>{toast(s);clearTimeout(tt)});
     d.anh.push(...a.map(x=>({...x,id:Krypto.id()})));
-    const n=d.codes.length-vor; toast(n?(n===1?'Ein Code erkannt':n+' Codes erkannt'):'Kein Code erkannt, Original wird abgelegt');
+    const n=d.codes.length-vor; toast(a.ohneText?'Text nicht lesbar, bitte von Hand ergänzen':n?(n===1?'Ein Code erkannt':n+' Codes erkannt')+', Angaben bitte prüfen':'Kein Code erkannt, Angaben bitte prüfen');
     entwurf=d; if(location.hash==='#form') zeichne(); else location.hash='form';
   }catch(e){toast(e.message)}
 }

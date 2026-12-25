@@ -2,7 +2,7 @@
 
 - **Nach jeder Änderung `CACHE` in `sw.js` hochzählen**, sonst bekommt kein Gerät die neue Fassung (die App startet immer aus dem Speicher). `LIB` nur bei Änderungen in `lib/`.
 - `krypto.js`: Verschlüsselung. Das Dateiformat und die AAD-Pfade nicht ändern, sonst sind vorhandene Daten unlesbar.
-- `import.js`: liest PDF, Bild und `.pkpass`; `app.js`: Oberfläche, Speicher (IndexedDB), Abgleich mit GitHub.
+- `import.js`: liest PDF, Bild und `.pkpass`, Texterkennung (Tesseract) für Fotos und Scans auf dem Gerät; `felder.js`: füllt daraus das Formular; `app.js`: Oberfläche, Speicher (IndexedDB), Abgleich mit GitHub.
 - Daten-Repo `tickets-daten`: `tresor.json` (Hauptschlüssel, mit dem Passwort verschlüsselt), `index.enc` (alle Einträge), `dateien/<id>.enc` (Originale). Abgleich je Eintrag über `upd`, Gelöschtes bleibt als `{id,del,upd}` stehen.
 - Alle Apps unter ntsv2014.github.io teilen sich `localStorage`, IndexedDB und Caches: Namen immer mit `tickets` beginnen, fremde Caches nie löschen.
-- Keine fremden Server einbinden (CSP in `index.html`). `lib/`: zxing-wasm 3.1.9 (MIT), pdfjs-dist 6.5.438 (Apache-2.0).
+- Keine fremden Server einbinden (CSP in `index.html`). `lib/`: zxing-wasm 3.1.9 (MIT), pdfjs-dist 6.5.438, tesseract.js 7.0.0 mit deu 4.0.0_best_int (Apache-2.0).

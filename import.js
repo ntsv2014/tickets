@@ -72,33 +72,41 @@ const Import=(()=>{
     return c;
   }
 
-  const iso=(j,m,t)=>{const d=new Date(Date.UTC(j,m-1,t));return d.getUTCMonth()===m-1&&d.getUTCDate()===+t?d.toISOString().slice(0,10):''};
-  const heute=()=>new Date().toLocaleDateString('sv-SE');
-  const MON={jan:1,feb:2,'mär':3,mar:3,mrz:3,apr:4,mai:5,may:5,jun:6,jul:7,aug:8,sep:9,okt:10,oct:10,nov:11,dez:12,dec:12};
-  function daten(txt){
-    const out=[]; let m;
-    const add=(j,mo,t)=>{j=+j;if(j<100)j+=2000;const d=j>2000&&j<2100&&mo?iso(j,+mo,+t):'';if(!d)return;
-      const z=txt.slice(m.index+m[0].length,m.index+m[0].length+45).match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d|\.\d)/);
-      out.push({d,z:z?z[1].padStart(2,'0')+':'+z[2]:'',vor:txt.slice(Math.max(0,m.index-40),m.index)})};
-    const r1=/\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})\b/g; while(m=r1.exec(txt)) add(m[3],m[2],m[1]);
-    const r2=/\b(\d{1,2})\.?\s+(jan|feb|mär|mar|mrz|apr|mai|may|jun|jul|aug|sep|okt|oct|nov|dez|dec)[a-zä]*\.?\s+(\d{4})\b/gi; while(m=r2.exec(txt)) add(m[3],MON[m[2].toLowerCase()],m[1]);
-    const r3=/\b(20\d\d)-(\d\d)-(\d\d)\b/g; while(m=r3.exec(txt)) add(m[1],m[2],m[3]);
-    return out;
-  }
-  // Vorschläge aus dem Text; der Nutzer sieht und ändert sie vor dem Speichern
-  function ausText(txt,d){
-    const l=txt.toLowerCase();
-    if(!d.art) d.art=/gutschein|geschenkkarte|voucher/.test(l)?'gutschein':/boarding|bordkarte|flugnummer|flight/.test(l)?'flug':/fahrkarte|deutsche bahn|\bice \d|zugbindung|flixtrain/.test(l)?'bahn':'event';
-    const ds=daten(txt);
-    if(d.art==='gutschein'){
-      const g=ds.find(x=>/gültig|einlösbar|bis|valid|expir/i.test(x.vor)&&x.d>=heute()); if(g&&!d.datum) d.datum=g.d;
-      const w=txt.match(/(\d{1,4}(?:[.,]\d\d)?)\s?(?:€|EUR|Euro)/i)||txt.match(/(?:€|EUR)\s?(\d{1,4}(?:[.,]\d\d)?)/i); if(w&&d.wert==null) d.wert=d.rest=+w[1].replace(',','.');
-      const p=txt.match(/\bPIN\b[^\d\n]{0,12}(\d{3,10})\b/i); if(p&&!d.pin) d.pin=p[1];
-    }else if(!d.datum){
-      const k=ds.filter(x=>x.d>=heute()), g=k.find(x=>x.z)||k[0]||ds.find(x=>x.z);
-      if(g){d.datum=g.d;d.zeit=d.zeit||g.z}
+  // Textzeilen einer PDF-Seite; große Lücken trennen Spalten
+  function pdfZeilen(items){
+    const w=items.filter(i=>i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:-i.transform[5],b:i.width,h:Math.hypot(i.transform[2],i.transform[3])||i.height||10})).sort((p,q)=>Math.abs(p.y-q.y)<Math.min(p.h,q.h)*.4?p.x-q.x:p.y-q.y), out=[]; let l=null;
+    for(const i of w){
+      const lk=l?i.x-(l.x+l.b):0;
+      if(l&&Math.abs(i.y-l.y)<Math.min(i.h,l.h)*.4&&lk<l.h*1.0&&lk>-l.h){l.s+=(lk>l.h*.15&&!/\s$/.test(l.s)?' ':'')+i.s;l.b=i.x+i.b-l.x;l.h=Math.max(l.h,i.h)}
+      else out.push(l={...i});
     }
-    if(!d.nr){const n=txt.match(/(?:Buchungs(?:nummer|code|nr\.?)|Auftrags(?:nummer|nr\.?)|Bestell(?:nummer|nr\.?)|Ticket(?:nummer|nr\.?)|Gutschein(?:nummer|code|nr\.?)|Booking reference|PNR)\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,24})\b/i); if(n&&/\d|^[A-Z]{6}$/.test(n[1])) d.nr=n[1]}
+    return out.map(z=>({...z,s:z.s.trim()}));
+  }
+  /* Texterkennung (Tesseract) direkt auf dem Gerät; wird erst geladen, wenn ein Foto oder Scan kommt */
+  let ocr=null, ocrEnde=0;
+  async function text(canvas){
+    clearTimeout(ocrEnde);
+    ocr??=(async()=>{
+      if(!window.Tesseract) await new Promise((ok,no)=>{const s=document.createElement('script');s.src='lib/tesseract.min.js';s.onload=ok;s.onerror=()=>no(new Error('Die Texterkennung konnte nicht geladen werden.'));document.head.append(s)});
+      const u=f=>new URL('lib/'+f,document.baseURI).href;
+      return Tesseract.createWorker('deu',1,{workerPath:u('tesseract.worker.min.js'),corePath:u('tesseract-core-simd-lstm.wasm.js'),langPath:u('').replace(/\/$/,''),workerBlobURL:false,cacheMethod:'none'});
+    })().catch(e=>{ocr=null;throw e});
+    const w=await ocr, r=await w.recognize(canvas,{},{blocks:true,text:false}), out=[];
+    ocrEnde=setTimeout(()=>{ocr=null;w.terminate()},60000); // Speicher wieder freigeben
+    for(const b of r.data.blocks||[]) for(const p of b.paragraphs) for(const z of p.lines){
+      let l=null;
+      for(const v of z.words){
+        if(v.confidence<35||!v.text.trim()) continue;
+        const {x0,x1,y0,y1}=v.bbox, h=y1-y0;
+        if(l&&x0-l.r<l.h*1.4){l.s+=' '+v.text;l.r=x1;l.hs.push(h);l.c.push(v.confidence)} else out.push(l={s:v.text,x:x0,y:(z.bbox.y0+z.bbox.y1)/2,h,r:x1,hs:[h],c:[v.confidence]});
+      }
+    }
+    // Mittlere Höhe der größeren Hälfte: einzelne Kommas oder Kleinbuchstaben verfälschen sonst die Schriftgröße
+    return out.map(l=>{const hs=l.hs.sort((a,b)=>b-a);return {s:l.s,x:l.x,y:l.y,h:hs[Math.floor((hs.length-1)/2)],c:l.c.reduce((a,b)=>a+b)/l.c.length}}).filter(l=>l.c>50&&/[\p{L}\d]/u.test(l.s)).sort((a,b)=>Math.abs(a.y-b.y)<Math.min(a.h,b.h)*.4?a.x-b.x:a.y-b.y);
+  }
+  function fuerText(q){ // Bild in eine Größe bringen, mit der die Texterkennung gut arbeitet
+    const m=Math.max(q.width,q.height), s=m>2200?2200/m:m<1300?Math.min(2,1800/m):1, c=document.createElement('canvas');
+    c.width=Math.round(q.width*s);c.height=Math.round(q.height*s);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(q,0,0,c.width,c.height);return c;
   }
   // Bordkarten-Code nach IATA-Standard (BCBP)
   function bordkarte(t){
@@ -156,8 +164,8 @@ const Import=(()=>{
   const art=(f,b)=>b[0]===0x25&&b[1]===0x50?'pdf':b[0]===0x50&&b[1]===0x4b?'pkpass':/^image\//.test(f.type)||/\.(jpe?g|png|webp|gif|avif|heic)$/i.test(f.name)?'bild':'';
 
   // liest Dateien in den Entwurf d: {codes, art, titel, datum, …}; gibt [{name,typ,bytes}] zum Ablegen zurück
-  async function dateien(files,d){
-    const anh=[]; let text='', gross='';
+  async function dateien(files,d,melde=()=>{}){
+    const anh=[]; const seiten=[]; let ohneText=false;
     for(const f of files){
       const b=new Uint8Array(await f.arrayBuffer()), a=art(f,b);
       if(b.length>20e6) throw new Error('„'+f.name+'“ ist größer als 20 MB.');
@@ -166,26 +174,28 @@ const Import=(()=>{
         let p; try{p=await oeffnePdf(b)}catch(e){throw new Error(e?.name==='PasswordException'?'„'+f.name+'“ ist mit einem Passwort geschützt.':'„'+f.name+'“ lässt sich nicht öffnen.')}
         for(let i=1;i<=Math.min(p.numPages,20);i++){
           const s=await p.getPage(i), c=await s.getTextContent();
-          text+=c.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join('')+'\n';
-          if(i===1){const its=c.items.filter(x=>x.str.trim().length>3&&/\p{L}{3}/u.test(x.str)).sort((x,y)=>y.height-x.height);if(its[0]){const h=its[0].height;gross=its.filter(x=>x.height>=h*.95).slice(0,3).map(x=>x.str.trim()).join(' ')}}
-          let cs=[]; for(const lang of [2000,3400]){const k=await seite(s,lang);cs=await lies(k.getContext('2d').getImageData(0,0,k.width,k.height));k.width=0;if(cs.length)break}
-          d.codes.push(...cs);
+          let z=pdfZeilen(c.items);
+          let cs=[]; for(const lang of [2000,3400]){const k=await seite(s,lang);cs=await lies(k.getContext('2d').getImageData(0,0,k.width,k.height));if(!z.length&&i<=3&&lang===2000){melde('Lese den Text …');try{z=await text(k)}catch{ohneText=true}}k.width=0;if(cs.length)break}
+          // eine Seite je Karte: der Platz der Seite gehört zu ihrem Code
+          if(cs.length===1&&p.numPages>1) cs[0].l=Felder.platz(z);
+          seiten.push(z); d.codes.push(...cs);
         }
         p.loadingTask?.destroy?.();
         anh.push({name:f.name,typ:'application/pdf',bytes:b});
       }else if(a==='bild'){
         let bm; try{bm=await createImageBitmap(f)}catch{throw new Error('„'+f.name+'“ lässt sich nicht als Bild öffnen.')}
         let cs=[]; for(const m of [2400,1200,5000]){cs=await lies(await pixel(bm,m));if(cs.length)break}
-        d.codes.push(...cs); bm.close();
+        d.codes.push(...cs); melde('Lese den Text …'); try{seiten.push(await text(fuerText(bm)))}catch{ohneText=true} bm.close();
         anh.push({name:f.name,typ:f.type||'image/jpeg',bytes:b});
       }else throw new Error('„'+f.name+'“ ist weder PDF noch Bild noch Wallet-Datei.');
     }
     const seen=new Set(); d.codes=d.codes.filter(c=>{const k=c.f+'|'+(c.b||c.t);return seen.has(k)?false:seen.add(k)});
     for(const c of d.codes){const k=bordkarte(c.t);if(k){const {l,...r}=k;c.l=c.l||l;for(const x in r)if(!d[x])d[x]=r[x]}}
-    if(text) ausText(text,d);
+    if(d.codes.length===1&&d.codes[0].l&&/Platz|Reihe/.test(d.codes[0].l)){if(!d.platz)d.platz=d.codes[0].l;d.codes[0].l=''}
+    if(seiten.some(z=>z.length)) Felder.fuelle(seiten,d);
     d.art||='event';
-    d.titel||=(gross.length>3&&gross.length<=70?gross:(anh.find(a=>a.typ==='application/pdf')?.name||'').replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ')).trim();
-    return anh;
+    d.titel||=((anh.find(a=>a.typ==='application/pdf')?.name||'').replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ')).trim();
+    anh.ohneText=ohneText; return anh;
   }
   async function pdfSeiten(bytes,ziel){
     const p=await oeffnePdf(bytes), w=Math.min(2400,Math.max(1400,innerWidth*devicePixelRatio*1.6));
