@@ -78,11 +78,18 @@ async function gh(pfad,o={}){
   if(!r.ok) throw new ApiFehler(r.status,r.status===401?'GitHub lehnt den Schlüssel ab. Er ist ungültig oder abgelaufen.':r.status===403||r.status===404?`Der Schlüssel darf „${cfg.repo}“ nicht lesen oder schreiben. Bei GitHub im Token das Repository ergänzen (Contents: Read and write).`:'GitHub antwortet mit '+r.status);
   return r;
 }
+async function heil(b,sha){ // Git-Prüfsumme des Inhalts
+  const kopf=new TextEncoder().encode(`blob ${b.length}\0`), x=new Uint8Array(kopf.length+b.length); x.set(kopf); x.set(b,kopf.length);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-1',x))].map(v=>v.toString(16).padStart(2,'0')).join('')===sha;
+}
 async function lade(pfad){ // {bytes, sha} oder null
   let j; try{j=await (await gh('/contents/'+pfad)).json()}catch(e){if(e.status!==404) throw e; await gh('');return null} // Repo erreichbar, nur die Datei fehlt
   // ab 1 MB liefert GitHub den Inhalt nur über die Blob-Schnittstelle
   if(j.encoding!=='base64'||(!j.content&&j.size)) j={sha:j.sha,content:(await (await gh('/git/blobs/'+j.sha)).json()).content};
-  return {bytes:Krypto.unb64(j.content),sha:j.sha};
+  let bytes=Krypto.unb64(j.content);
+  // GitHub hält verschlüsselte Bytes manchmal für Text und wandelt sie in UTF-8 um (25.12.2026: 797 statt 535 Byte). Die Blob-Schnittstelle liefert sie immer roh.
+  if(!await heil(bytes,j.sha)) bytes=Krypto.unb64((await (await gh('/git/blobs/'+j.sha)).json()).content);
+  return {bytes,sha:j.sha};
 }
 const lege=(pfad,bytes,sha)=>gh('/contents/'+pfad,{method:'PUT',body:JSON.stringify({message:'Aktualisiert',content:Krypto.b64(bytes),...(sha?{sha}:{})})});
 
@@ -144,10 +151,6 @@ async function verbinden(){
 // Liest die Liste aus dem Repository. Passt etwas nicht, wird nie geschrieben, sondern erst die Ursache gesucht:
 // Übertragung beschädigt (nochmal laden), Schlüssel im Speicher verdorben (aus „roh“ neu), Gerät mit falschem Schlüssel (richtigen holen)
 const auf1=async(k,b)=>{try{return {o:await Krypto.aufJson(k,INDEX,b)}}catch(e){return {e}}};
-async function heil(b,sha){ // Git-Prüfsumme des Inhalts
-  const kopf=new TextEncoder().encode(`blob ${b.length}\0`), x=new Uint8Array(kopf.length+b.length); x.set(kopf); x.set(b,kopf.length);
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-1',x))].map(v=>v.toString(16).padStart(2,'0')).join('')===sha;
-}
 async function ladeListe(){
   let r=await lade(INDEX); if(!r) return {fern:[]};
   let x=await auf1(key,r.bytes); if(x.o) return {fern:x.o,sha:r.sha};
