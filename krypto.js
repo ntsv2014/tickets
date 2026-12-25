@@ -46,9 +46,10 @@ const Krypto=(()=>{
       throw new Error('nicht für mich');
     },
     b64,unb64,id:()=>[...rnd(12)].map(x=>x.toString(16).padStart(2,'0')).join(''),
-    async neu(pw){const raw=rnd(32);return {tresor:await huelle(raw,pw),key:await key(raw)}},
-    async oeffnen(t,pw){return key(await roh(t,pw))},
-    async wechseln(t,alt,neu){return huelle(await roh(t,alt),neu)},
+    async neu(pw){const raw=rnd(32);return {raw,tresor:await huelle(raw,pw),key:await key(raw)}},
+    roh,huelle,
+    // 16 Zeichen ohne leicht verwechselbare, je 5 Bit
+    einmal:()=>[...rnd(16)].map((x,i)=>(i&&i%4===0?'-':'')+'abcdefghijkmnpqrstuvwxyz23456789'[x&31]).join(''),
     async zu(k,pfad,bytes){const iv=rnd(12),ct=new Uint8Array(await S.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(pfad)},k,bytes));const o=new Uint8Array(12+ct.length);o.set(iv);o.set(ct,12);return o},
     async auf(k,pfad,b){return new Uint8Array(await S.decrypt({name:'AES-GCM',iv:b.subarray(0,12),additionalData:enc.encode(pfad)},k,b.subarray(12)))},
     zuJson(k,pfad,o){return this.zu(k,pfad,enc.encode(JSON.stringify(o)))},

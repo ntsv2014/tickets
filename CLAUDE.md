@@ -15,3 +15,4 @@
 - Geänderte öffentliche Schlüssel gelten erst nach Bestätigung unter ⓘ (`leute[n].neu`), nie still übernehmen.
 - Neue Originale haben einen eigenen Schlüssel `d.k` im Eintrag, ältere hängen am Hauptschlüssel und werden beim Teilen neu verschlüsselt.
 - Kalender nur als ICS-Datei, kein Google Kalender (Ingos Vorgabe).
+- Passwort zurücksetzen: Im `tresor.json` der anderen liegt ihr Hauptschlüssel unter `notfall` zusätzlich für Ingos Schlüssel verschlüsselt. Ingo setzt unter ⓘ ein Einmal-Passwort (`einmal:true`), Daten und offene Geräte bleiben. Beim Einrichten, Entsperren und Ändern wird `notfall` gesetzt oder nachgeholt. Für Ingos eigenes Passwort gibt es nichts dergleichen.

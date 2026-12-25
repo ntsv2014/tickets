@@ -90,6 +90,33 @@ let zieht=false;
    sich jemand mit Schreibrecht unbemerkt als andere Person ausgeben.
    gs[id]={sha,upd,fuer}: zuletzt gesehener Stand von geteilt/<id>.json */
 async function ordner(pfad){try{return (await (await gh('/contents/'+pfad)).json()).filter(f=>f.type==='file'&&f.name.endsWith('.json'))}catch(e){if(e.status!==404) throw e;await gh('');return []}}
+/* Zurücksetzen durch Ingo: Im tresor.json der anderen liegt ihr Hauptschlüssel unter „notfall“ zusätzlich für Ingos
+   Schlüssel verschlüsselt. Ein neues Passwort ändert nur die Hülle, alle Tickets und offenen Geräte bleiben. */
+const VERWALTER='Ingo';
+const tresorText=t=>new TextEncoder().encode(JSON.stringify(t,null,1)+'\n');
+async function ingosSchluessel(){
+  if(leute[VERWALTER]?.pub) return leute[VERWALTER].pub;
+  const r=await lade('schluessel/'+VERWALTER+'.json'); return r?JSON.parse(text(r.bytes)).pub:'';
+}
+async function mitNotfall(t,raw){
+  if(ICH===VERWALTER) return t;
+  const pub=await ingosSchluessel(); if(!pub) throw new Error(VERWALTER+' muss die App zuerst einmal öffnen. Danach geht es hier weiter.');
+  return {...t,notfall:{an:pub,...await Krypto.teilZu([pub],TRESOR,{raw:Krypto.b64(raw)})}};
+}
+async function zuruecksetzen(n){
+  const pfad='personen/'+n+'/tresor.json', d=$('#dlg');
+  if(!await frage('Passwort von '+n+' zurücksetzen?','Das bisherige Passwort gilt dann nicht mehr. Alle Tickets bleiben erhalten.','Zurücksetzen')) return;
+  try{
+    const r=await lade(pfad), t=r&&JSON.parse(text(r.bytes)); let raw=null;
+    if(t?.notfall) try{raw=Krypto.unb64((await Krypto.teilAuf(paar,pfad,t.notfall)).raw)}catch{}
+    if(!raw) throw new Error('Das geht noch nicht: '+n+' muss die App einmal mit dem bisherigen Passwort entsperren.');
+    const pw=Krypto.einmal();
+    await lege(pfad,tresorText({...await Krypto.huelle(raw,pw),notfall:t.notfall,einmal:true}),r.sha);
+    d.innerHTML=`<h3>Einmal-Passwort für ${n}</h3><p class="einmal" id="einmal">${pw}</p><p class="note">Damit entsperrt ${n} die App und legt gleich ein neues Passwort fest. Es wird nur jetzt angezeigt.</p><div class="knoepfe"><button class="btn sec" id="ekop">Kopieren</button><button class="btn" id="eok">Fertig</button></div>`;
+    d.onclose=null; d.showModal(); $('#eok').onclick=()=>d.close();
+    $('#ekop').onclick=()=>navigator.clipboard.writeText(pw).then(()=>toast('Kopiert'),()=>toast('Kopieren ging nicht.'));
+  }catch(e){toast(e.message)}
+}
 const text=b=>new TextDecoder().decode(b), offenNoch=()=>{if(!key) throw new Error('')};
 async function schluesselAb(){
   const L=await ordner('schluessel');
@@ -532,7 +559,7 @@ function zugang(){
     return;
   }
   const neu=phase==='neu';
-  m.innerHTML=`<div class="eng"><form class="card" id="z">${ich()?`<h2>Tickets von ${ICH}</h2>`:''}<p class="note">${neu?'Mit diesem Passwort werden alle Tickets verschlüsselt. Es lässt sich nicht zurücksetzen: Ohne Passwort sind die Daten verloren. Am besten gleich im Passwort-Manager ablegen.':'Passwort eingeben, um die Tickets auf diesem Gerät zu entsperren.'}</p>
+  m.innerHTML=`<div class="eng"><form class="card" id="z">${ich()?`<h2>Tickets von ${ICH}</h2>`:''}<p class="note">${neu?'Mit diesem Passwort werden alle Tickets verschlüsselt. '+(ICH===VERWALTER?'Es lässt sich nicht zurücksetzen: Ohne Passwort sind die Daten verloren. Am besten gleich im Passwort-Manager ablegen.':VERWALTER+' kann es zurücksetzen, falls es vergessen wird, und könnte damit technisch auch alle Tickets hier lesen.'):'Passwort eingeben, um die Tickets auf diesem Gerät zu entsperren.'+(ICH===VERWALTER?'':' Vergessen? '+VERWALTER+' kann es in der eigenen App unter ⓘ zurücksetzen.')}</p>
     <input type="text" name="username" value="Tickets" autocomplete="username" hidden><label for="p1">Passwort</label><input id="p1" type="password" autocomplete="${neu?'new':'current'}-password">
     ${neu?'<label for="p2">Passwort wiederholen</label><input id="p2" type="password" autocomplete="new-password">':''}<p class="err" id="zErr" role="alert"></p><div class="knoepfe" style="margin-top:14px"><button class="btn">${neu?'Einrichten':'Entsperren'}</button></div></form></div>`;
   $('#p1').focus();
@@ -540,11 +567,18 @@ function zugang(){
     if(neu){if(p.length<10)return err('Bitte mindestens 10 Zeichen.');if(p!==$('#p2').value)return err('Die Passwörter sind verschieden.')}
     b.disabled=true;
     try{
-      if(neu){const n=await Krypto.neu(p);
-        try{await lege(TRESOR,new TextEncoder().encode(JSON.stringify(n.tresor,null,1)+'\n'))}catch(x){if([409,422].includes(x.status)){start();return}throw x} // inzwischen auf einem anderen Gerät eingerichtet
+      if(neu){const n=await Krypto.neu(p); n.tresor=await mitNotfall(n.tresor,n.raw);
+        try{await lege(TRESOR,tresorText(n.tresor))}catch(x){if([409,422].includes(x.status)){start();return}throw x} // inzwischen auf einem anderen Gerät eingerichtet
         tresor=n.tresor;key=n.key}
-      else key=await Krypto.oeffnen(tresor,p);
-      await put('tresor',tresor); await put('bereich',P); await put('key',key); await oeffne();
+      else{
+        // zuerst der aktuelle Stand, falls das Passwort inzwischen geändert oder zurückgesetzt wurde; ohne Netz der gemerkte
+        const akt=await lade(TRESOR).catch(x=>{if(x.status===0) return null;throw x}); if(akt) tresor=JSON.parse(text(akt.bytes));
+        const raw=await Krypto.roh(tresor,p);
+        // früher eingerichtet oder Ingo hat einen neuen Schlüssel: Hinterlegung nachholen, ohne das Entsperren aufzuhalten
+        if(ICH!==VERWALTER) try{if(tresor.notfall?.an!==await ingosSchluessel()){const r=await lade(TRESOR),t=await mitNotfall(JSON.parse(text(r.bytes)),raw);if(t.schluessel===tresor.schluessel){await lege(TRESOR,tresorText(t),r.sha);tresor=t}}}catch{}
+        key=await Krypto.schluessel(Krypto.b64(raw));
+      }
+      await put('tresor',tresor); await put('bereich',P); await put('key',key); await oeffne(); if(tresor.einmal) passwortDialog(p);
     }catch(x){err(x.message)}
   };
 }
@@ -570,19 +604,34 @@ function info(){
       <div class="farbwahl"><div class="frad" id="rad" role="slider" tabindex="0" aria-label="Farbe wählen: Richtung ist der Farbton, Abstand zur Mitte die Kräftigkeit" aria-valuemin="0" aria-valuemax="359"><span class="knob" id="knob"></span></div>
         <div><p class="note">Tippen oder ziehen: außen kräftig, zur Mitte hin grau.</p><button class="btn sec" id="std">Standard (Violett)</button></div></div></div>
     <div class="card"><h2>Hinzufügen</h2><p class="note" style="margin:0 4px">Mit + oben rechts, oder auf Android direkt aus Mail, Browser und Galerie: „Teilen“ und dann „Tickets“. Alle Tickets einer Veranstaltung nacheinander scannen, dann „Fertig“. Beim Einlass ein Ticket antippen und zur Seite wischen.</p></div>
-    ${ELTERN.includes(ICH)&&eltern()?`<div class="card"><h2>Familie</h2>${FAMILIE.filter(n=>n!==ICH).map(n=>`<div class="fc"><span style="flex:1">${n}</span>${leute[n]?.neu?`<button class="btn sec" data-neu="${n}">Neuen Schlüssel prüfen</button>`:`<span class="note" style="margin:0">${leute[n]?.pub?'eingerichtet':'noch nicht eingerichtet'}</span>`}</div>`).join('')}<p class="note" style="margin:10px 4px 0">Jede Person hat einen eigenen Bereich mit eigenem Passwort. Andere sehen ein Ticket nur, wenn es für Teilnehmer sichtbar ist und sie mitkommen.</p></div>`:''}
+    ${ELTERN.includes(ICH)&&eltern()?`<div class="card"><h2>Familie</h2>${FAMILIE.filter(n=>n!==ICH).map(n=>`<div class="fc"><span style="flex:1">${n}</span>${leute[n]?.neu?`<button class="btn sec" data-neu="${n}">Neuen Schlüssel prüfen</button>`:leute[n]?.pub&&ICH===VERWALTER?`<button class="btn sec" data-reset="${n}">Passwort zurücksetzen</button>`:`<span class="note" style="margin:0">${leute[n]?.pub?'eingerichtet':'noch nicht eingerichtet'}</span>`}</div>`).join('')}<p class="note" style="margin:10px 4px 0">Jede Person hat einen eigenen Bereich mit eigenem Passwort. Andere sehen ein Ticket nur, wenn es für Teilnehmer sichtbar ist und sie mitkommen.</p></div>`:''}
     <div class="card"><h2>Sicherheit</h2><p class="note" style="margin:0 4px 14px">Titel, Codes und Originale werden auf dem Gerät mit AES-256 verschlüsselt. Im Repository „${esc(cfg.repo)}“ liegen nur unlesbare Dateien. Dieses Gerät bleibt entsperrt, bis es hier gesperrt wird. Originale von Events werden nach dem Tag nach dem Event gelöscht.</p>
       <div class="knoepfe unter"><button class="btn sec" id="sp">Jetzt sperren</button><button class="btn sec" id="pw">Passwort ändern</button><button class="btn sec" id="tk">GitHub-Schlüssel ändern</button></div></div>
     <p class="foot">${akt.length} ${akt.length===1?'Eintrag':'Einträge'}${up.length?', '+up.length+' Dateien warten auf Netz':''}<br><br>Erstellt von Ingo mit Claude</p></div>`;
   document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{localStorage.setItem(THEME,b.dataset.th);thema(b.dataset.th);info()});
   farbrad();
+  document.querySelectorAll('[data-reset]').forEach(b=>b.onclick=()=>zuruecksetzen(b.dataset.reset));
   document.querySelectorAll('[data-neu]').forEach(b=>b.onclick=async()=>{const n=b.dataset.neu;if(await frage('Neuer Schlüssel von '+n,'Hat '+n+' die App neu eingerichtet? Nur dann bestätigen, sonst könnte jemand anderes die Tickets lesen.','Bestätigen')){leute[n]={sha:leute[n].sha,pub:leute[n].neu};await sichere();info();abgleich()}});
   $('#sp').onclick=sperren;
   $('#tk').onclick=()=>{const d=$('#dlg');d.innerHTML=`<h3>GitHub-Schlüssel</h3><label for="nt">Neuer Schlüssel</label><input id="nt" type="password" autocomplete="off" placeholder="github_pat_…"><div class="knoepfe"><button class="btn sec" id="tNo">Abbrechen</button><button class="btn" id="tOk">Speichern</button></div>`;d.onclose=null;d.showModal();$('#tNo').onclick=()=>d.close();
     $('#tOk').onclick=()=>{const t=$('#nt').value.replace(/[\s"'„“]/g,'');if(!t)return;cfg={...cfg,token:t};localStorage.setItem(LS,JSON.stringify(cfg));d.close();zurueck();abgleich()}};
-  $('#pw').onclick=()=>{const d=$('#dlg');d.innerHTML=`<h3>Passwort ändern</h3><label for="a0">Bisheriges Passwort</label><input id="a0" type="password" autocomplete="current-password"><label for="a1">Neues Passwort</label><input id="a1" type="password" autocomplete="new-password"><label for="a2">Neues Passwort wiederholen</label><input id="a2" type="password" autocomplete="new-password"><p class="err" id="aErr"></p><div class="knoepfe"><button class="btn sec" id="aNo">Abbrechen</button><button class="btn" id="aOk">Ändern</button></div>`;d.onclose=null;d.showModal();$('#aNo').onclick=()=>d.close();
-    $('#aOk').onclick=async()=>{const b=$('#aOk'),err=s=>{$('#aErr').textContent=s;b.disabled=false},n=$('#a1').value;if(n.length<10)return err('Bitte mindestens 10 Zeichen.');if(n!==$('#a2').value)return err('Die neuen Passwörter sind verschieden.');b.disabled=true;
-      try{const r=await lade(TRESOR);if(!r)throw new Error('tresor.json fehlt im Repository.');const t=await Krypto.wechseln(JSON.parse(new TextDecoder().decode(r.bytes)),$('#a0').value,n);await lege(TRESOR,new TextEncoder().encode(JSON.stringify(t,null,1)+'\n'),r.sha);tresor=t;await put('tresor',t);d.close();toast('Passwort geändert')}catch(x){err(x.message)}}};
+  $('#pw').onclick=()=>passwortDialog();
+}
+// nach dem Zurücksetzen ist das Einmal-Passwort schon bekannt und wird nicht noch einmal abgefragt
+function passwortDialog(einmal=''){
+  const d=$('#dlg');
+  d.innerHTML=`<h3>${einmal?'Neues Passwort festlegen':'Passwort ändern'}</h3>${einmal?'<p class="note">Das Einmal-Passwort gilt, bis ein neues festgelegt ist.</p>':'<label for="a0">Bisheriges Passwort</label><input id="a0" type="password" autocomplete="current-password">'}<label for="a1">Neues Passwort</label><input id="a1" type="password" autocomplete="new-password"><label for="a2">Neues Passwort wiederholen</label><input id="a2" type="password" autocomplete="new-password"><p class="err" id="aErr"></p><div class="knoepfe"><button class="btn sec" id="aNo">${einmal?'Später':'Abbrechen'}</button><button class="btn" id="aOk">${einmal?'Speichern':'Ändern'}</button></div>`;
+  d.onclose=null; if(!d.open) d.showModal(); $('#aNo').onclick=()=>d.close();
+  $('#aOk').onclick=async()=>{
+    const b=$('#aOk'), err=s=>{$('#aErr').textContent=s;b.disabled=false}, n=$('#a1').value;
+    if(n.length<10) return err('Bitte mindestens 10 Zeichen.'); if(n!==$('#a2').value) return err('Die neuen Passwörter sind verschieden.');
+    b.disabled=true;
+    try{
+      const r=await lade(TRESOR); if(!r) throw new Error('tresor.json fehlt im Repository.');
+      const raw=await Krypto.roh(JSON.parse(text(r.bytes)),einmal||$('#a0').value), t=await mitNotfall(await Krypto.huelle(raw,n),raw);
+      await lege(TRESOR,tresorText(t),r.sha); tresor=t; await put('tresor',t); d.close(); toast('Passwort geändert');
+    }catch(x){err(x.message)}
+  };
 }
 
 function farbrad(){
