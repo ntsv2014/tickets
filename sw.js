@@ -1,7 +1,7 @@
 /* Service Worker. Die App startet immer sofort aus dem Speicher, damit ein Ticket auch bei
    schlechtem Netz am Einlass da ist. Bei jeder Änderung an der App CACHE hochzählen, sonst
    bekommt kein Gerät die neue Fassung. LIB nur hochzählen, wenn sich etwas in lib/ ändert. */
-const CACHE='tickets-v1', LIB='tickets-lib-v1', POST='tickets-geteilt';
+const CACHE='tickets-v2', LIB='tickets-lib-v1', POST='tickets-geteilt';
 const FILES=['./','./app.css','./krypto.js','./import.js','./app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png'];
 const LIBS=['./lib/zxing.js','./lib/zxing_full.wasm','./lib/pdf.min.mjs','./lib/pdf.worker.min.mjs','./lib/jbig2.wasm','./lib/openjpeg.wasm','./lib/qcms_bg.wasm'];
 const frisch=l=>l.map(u=>new Request(u,{cache:'reload'}));
