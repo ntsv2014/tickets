@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Nur eigene Dateien, Verbindungen nur zur GitHub-Schnittstelle: Ticketdaten können nirgendwo anders hin. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' https://api.github.com; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#3d2352">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+<title>Tickets</title>
+</head>
+<body>
+<header><div class="top" id="top"></div><div class="tabs" id="tabs" hidden></div></header>
+<main id="main"></main>
+<input type="file" id="pick" multiple accept="application/pdf,image/*,.pkpass,.pkpasses,application/vnd.apple.pkpass" hidden>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<dialog id="dlg"></dialog>
+<div id="voll" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script src="krypto.js"></script>
+<script src="import.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

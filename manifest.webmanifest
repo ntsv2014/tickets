@@ -1,0 +1,23 @@
+{
+  "id": "/tickets/",
+  "name": "Tickets",
+  "short_name": "Tickets",
+  "description": "Tickets und Gutscheine, verschlüsselt abgelegt",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f1f8",
+  "theme_color": "#3d2352",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ],
+  "share_target": {
+    "action": "./teilen",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {"files": [{"name": "dateien", "accept": ["application/pdf", "image/*", "application/vnd.apple.pkpass", ".pkpass", ".pkpasses"]}]}
+  }
+}
