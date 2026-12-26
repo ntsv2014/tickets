@@ -7,6 +7,11 @@ const BALL='<svg class="ball" viewBox="1 1 22 22" width="28" height="28" aria-hi
 const ico=(d,n=24,w=1.8)=>`<svg viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I={
   event:'<path d="M3 8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2.5a1.5 1.5 0 0 0 0 3V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2.5a1.5 1.5 0 0 0 0-3z"/><path d="M14.5 7v2M14.5 11v2M14.5 15v2"/>',
+  theater:'<path d="M2.500 4.500c2.900 1 6.600 1 9.500 0v5.700c0 3.300-2 5.500-4.750 6.600C4.500 15.700 2.500 13.500 2.500 10.200z"/><path d="M5.200 8.300h.01M9.300 8.300h.01M5.300 11.500c1 1.500 2.900 1.500 3.900 0"/><path d="M15 7.700c2.200.3 4.500.1 6.500-.6v5.800c0 3.300-2 5.500-4.750 6.600-1.700-.7-3.100-1.800-3.900-3.300M15.600 11.200h.01M19 10.800h.01M15.200 15.300c1-1.300 2.700-1.300 3.700-.2"/>',
+  comedy:'<circle cx="12" cy="12" r="9"/><path d="M7 8.300l2.300 1.500L7 11.200M17 8.300l-2.300 1.500 2.300 1.400"/><path d="M7.300 13.700h9.400c-.2 2.700-2.100 4.400-4.700 4.400s-4.500-1.700-4.700-4.400z" fill="currentColor"/>',
+  klassik:'<path d="M9.300 19.500c-.3 1.300.6 2.300 1.900 2.300 1.500 0 2.300-1.100 2.100-2.500L11.300 6.200C11 4 11.900 2.200 13.100 2.200c1.300 0 1.700 1.800 1.200 3.500C13.500 8.500 7 9.900 7 14.300c0 2.500 2.200 4.100 4.800 4.100 2.700 0 4.500-1.600 4.500-3.800 0-2-1.500-3.300-3.300-3.300-1.700 0-3 1.100-3 2.600 0 1 .5 1.700 1.300 2.100"/>',
+  pop:'<circle cx="15.800" cy="8.200" r="4.700"/><path d="M12.500 4.900l6.600 6.600M11.300 9.700 3.800 18.300l1.900 1.900 8.600-7.500"/>',
+  eis:'<path d="M6 3h6.500v5.500l5 2c1.700.7 2.500 1.800 2.500 3.500v1.500H6z"/><path d="M12.500 5.800H10M12.500 8.500H10M9 15.500v4M16 15.500v4M3.500 19.500h14.700c1.500 0 2.500-.7 2.800-2"/>',
   person:'<circle cx="12" cy="8" r="4"/><path d="M4.500 20c.7-4 3.500-6 7.500-6s6.800 2 7.500 6"/>',
   flug:'<path d="M12 3c-.9 0-1.5 1-1.5 2.3V9L3 13.5v2l7.500-2.300v4L8 19v1.500l4-1 4 1V19l-2.500-1.800v-4L21 15.500v-2L13.500 9V5.300C13.500 4 12.900 3 12 3z"/>',
   bahn:'<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 20.500l1.500-3.500M15 20.500 13.500 17M9.500 14h.01M14.500 14h.01"/>',
@@ -15,6 +20,8 @@ const I={
   plus:'<path d="M12 5v14M5 12h14"/>', zurueck:'<path d="M15 5l-7 7 7 7"/>', info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   neu:'<path d="M20 12a8 8 0 1 1-2.340-5.660"/><path d="M20 4v5h-5"/>', stift:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>', datei:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
   kamera:'<path d="M4 8h3l1.500-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>', teilen:'<path d="M12 15V4M8 7.500 12 4l4 3.500M5 12v8h14v-8"/>', weg:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', kal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>', qr:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500H14zM20 14v3M17 20h3M14 20h.01"/>', x:'<path d="M6 6l12 12M18 6 6 18"/>'};
+// Symbol eines Eintrags: Kategorie des Events, sonst die Art
+const katBild=(t,k=Farbe.kat(t))=>k==='fussball'?BALL:ico(I[k]||I[t.art],k?32:26,k?1.5:1.8);
 const ART={event:'Event',flug:'Flug',bahn:'Bahn',ausweis:'Ausweis',sonst:'Sonstiges'};
 const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
 // „Wer kommt mit?“ fragen nur die Geräte der Eltern; den Namen kennt die Einkaufsliste
@@ -291,7 +298,7 @@ function liste(){
   const zeile=t=>{const g=t.art==='ausweis', n=t.codes?gruppen(t.codes).length:0;
     const u=(g?[(t.mit||[]).join(', '),t.datum&&'bis '+dKurz(t.datum)]:[t.datum&&dKurz(t.datum)+(t.zeit?', '+t.zeit+' Uhr':''),t.ort]).filter(Boolean).join(' · ')||ART[t.art];
     const r=g||alt(t)?'':t.datum&&relTag(t.datum)||'';
-    return `<a class="t ${t.art}${Farbe.spiel(t)?' spiel':''}${alt(t)?' alt':''}" href="#t-${t.id}"${kStil(t)}><div class="sym">${Farbe.spiel(t)?BALL:ico(I[t.art],26)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+(g?' Codes':' Tickets'):''}</span></div><div class="r">${esc(r)}</div></a>`};
+    return `<a class="t ${t.art}${Farbe.spiel(t)?' spiel':''}${alt(t)?' alt':''}" href="#t-${t.id}"${kStil(t)}><div class="sym">${katBild(t)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+(g?' Codes':' Tickets'):''}</span></div><div class="r">${esc(r)}</div></a>`};
   const T=akt.filter(t=>t.art!=='ausweis'), A=akt.filter(t=>t.art==='ausweis').sort((a,b)=>a.titel.localeCompare(b.titel,'de'));
   const block=(n,l)=>l.length?(filter==='alle'?`<h2>${n}</h2>`:'')+`<div class="liste">${l.map(zeile).join('')}</div>`:'';
   $('#main').innerHTML=(fehler&&fehler!=='offline'?`<div class="hinweis" role="alert">${esc(fehler)}</div>`:'')+
@@ -372,7 +379,7 @@ function einzelheiten(t,k,K=[]){
 async function weitergeben(t,k){
   const cs=k.i.map(i=>t.codes[i]), geht=cs.filter(c=>!c.img), d=$('#dlg');
   if(!geht.length) return toast('Dieser Code geht nur als Original: Datei unten öffnen und teilen.');
-  const u=await Weitergabe.adresse({a:t.art,ti:t.titel,d:t.datum,z:t.zeit,o:t.ort,b:t.bereich,r:t.reihe,p:t.platz,l:cs[0].l,w:cs[0].wer,farbe:t.farbe||(Farbe.hsv(t)?'':localStorage.getItem(FARBE)||''),codes:geht}), kurz=u.length<=1300;
+  const u=await Weitergabe.adresse({a:t.art,ti:t.titel,d:t.datum,z:t.zeit,o:t.ort,b:t.bereich,r:t.reihe,p:t.platz,l:cs[0].l,w:cs[0].wer,farbe:t.farbe||(Farbe.hsv(t)?'':localStorage.getItem(FARBE)||''),kat:t.kat,codes:geht}), kurz=u.length<=1300;
   const bild=kurz?await Import.bild({f:'QRCode',t:u,o:'ecLevel=L'}):'';
   d.innerHTML=`<h3>${cs[0].wer?'Ticket für '+esc(cs[0].wer):'Ticket weitergeben'}</h3>${kurz?`<img class="gibqr" alt="QR-Code zum Weitergeben" src="${bild}"><p class="note">Mit der Handykamera scannen. Dann öffnet sich nur dieses Ticket. Das ist nicht der Code für den Einlass.</p>`:'<p class="note">Der Code dieses Tickets ist für einen QR-Code zu lang. Der Link funktioniert.</p>'}<p class="note">Wer den Code oder Link hat, kann das Ticket nutzen.</p><div class="knoepfe"><button class="btn sec" id="gNo">Schließen</button><button class="btn" id="gLink">Link teilen</button></div>`;
   d.onclose=null; d.showModal(); $('#gNo').onclick=()=>d.close();
@@ -504,6 +511,7 @@ function formular(){
     ${g?inp('nr','Ausweisnummer')+inp('datum','Gültig bis','type="date"'):`<div class="zwei">${inp('datum','Datum','type="date"')}${inp('zeit','Uhrzeit','type="time"')}</div>`}
     ${g?'':inp('ort',e.art==='event'?'Ort':'Ort / Gate')}
     ${g?'':e.art==='event'?`<div class="drei">${inp('bereich','Bereich')}${inp('reihe','Reihe')}${inp('platz','Platz')}</div>`:inp('platz','Platz')}
+    ${e.art==='event'?`<label id="lKat">Kategorie</label><div class="kat" role="group" aria-labelledby="lKat">${Object.entries(Farbe.KAT).map(([k,n])=>`<button type="button" data-k="${k}">${katBild(e,k==='allg'?'':k)}<span>${n}</span></button>`).join('')}</div>`:''}
     <button type="button" class="farbknopf" id="tFarbe"><span class="punkt"></span><span>Farbe</span><span class="note">${e.farbe?'eigene':Farbe.hsv(e)?'HSV-Blau':'wie die App'}</span></button>
     <label for="notiz">Notiz</label><textarea id="notiz" rows="3">${esc(e.notiz)}</textarea>
     ${g?'':inp('nr','Buchungsnummer')}
@@ -524,6 +532,10 @@ function formular(){
   document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>mitNeu(m=>{const p=b.dataset.p,i=m.indexOf(p);if(i<0)m.push(p);else m.splice(i,1)}));
   document.querySelectorAll('[data-si]').forEach(b=>b.onclick=()=>{e.sicht=b.dataset.si;neuZ()});
   if($('#gast')){const los=()=>{const p=$('#gast').value.split(',').map(x=>x.replace(/\s+/g,' ').trim().slice(0,40)).filter(Boolean);if(!p.length)return;mitNeu(m=>{for(const x of p)if(!m.includes(x))m.push(x)});$('#gast').focus({preventScroll:true})};$('#gastOk').onclick=los;$('#gast').onkeydown=x=>{if(x.key==='Enter'){x.preventDefault();los()}}}
+  // die Kategorie folgt Titel und Ort, bis eine andere angetippt wird
+  const katZ=()=>{const j=Farbe.kat({art:e.art,kat:e.kat,titel:$('#titel').value,ort:$('#ort')?.value})||'allg';document.querySelectorAll('.kat [data-k]').forEach(b=>{b.classList.toggle('on',b.dataset.k===j);b.setAttribute('aria-pressed',b.dataset.k===j)})};
+  if(e.art==='event'){katZ();$('#titel').addEventListener('input',katZ);$('#ort').addEventListener('input',katZ);
+    document.querySelectorAll('.kat [data-k]').forEach(b=>b.onclick=()=>{uebernimm();e.kat=b.dataset.k===(Farbe.erkannt(e)||'allg')?'':b.dataset.k;neuZ()})}
   $('#tFarbe').onclick=()=>farbDialog(e,neuZ);
   $('#dneu').onclick=()=>$('#pick').click(); $('#cneu').onclick=()=>codeTippen(neuZ);
   $('#loe')&&($('#loe').onclick=async()=>{const t=finde(e.id);if(!t||!await frage('Endgültig löschen?',e.titel+(gt(t)?' wird für alle gelöscht, die es sehen.':''),'Löschen'))return;
@@ -630,7 +642,7 @@ function info(){
 
 const RAD='<div class="frad" id="rad" role="slider" tabindex="0" aria-label="Farbe wählen: Richtung ist der Farbton, Abstand zur Mitte die Kräftigkeit" aria-valuemin="0" aria-valuemax="359"><span class="knob" id="knob"></span></div>';
 function farbDialog(e,fertig){
-  const d=$('#dlg'), n={art:e.art,titel:$('#titel').value.trim()}, sp=Farbe.spiel(n); let w=e.farbe||'';
+  const d=$('#dlg'), n={art:e.art,kat:e.kat,titel:$('#titel').value.trim()}, sp=Farbe.spiel(n); let w=e.farbe||'';
   const zeig=()=>{$('#fMuster').setAttribute('style',kStil({...n,farbe:w}).slice(8,-1))};
   d.innerHTML=`<h3>Farbe des Tickets</h3><div class="pass${sp?' spiel':''}" id="fMuster"><div class="kopf">${sp?Farbe.feld:''}<b>${esc(n.titel||'Ticket')}</b></div></div><div class="farbwahl mitte">${RAD}</div><button class="btn sec" id="std" style="width:100%;margin-top:14px">${Farbe.hsv(n)?'HSV-Blau':'Wie die App'}</button><div class="knoepfe"><button class="btn sec" id="faNo">Abbrechen</button><button class="btn" id="faOk">Übernehmen</button></div>`;
   d.onclose=()=>{d.innerHTML=''}; d.showModal(); zeig();
