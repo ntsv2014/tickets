@@ -2,10 +2,12 @@
 {
 const LS='tickets.cfg', THEME='tickets.theme', $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Fußball aus der Hallenrunde (ICON_BALL): Ausschnitt genau um den Ball, app.css schneidet ihn rund ab
+const BALL='<svg class="ball" viewBox="1 1 22 22" width="28" height="28" aria-hidden="true"><path d="M12.00 8.30 L15.52 10.86 L14.17 14.99 L9.83 14.99 L8.48 10.86Z M12.00 5.30 L8.48 2.74 L9.83 -1.39 L14.17 -1.39 L15.52 2.74Z M18.37 9.93 L19.72 5.79 L24.07 5.79 L25.41 9.93 L21.89 12.49Z M15.94 17.42 L20.29 17.42 L21.63 21.56 L18.11 24.11 L14.59 21.56Z M8.06 17.42 L9.41 21.56 L5.89 24.11 L2.37 21.56 L3.71 17.42Z M5.63 9.93 L2.11 12.49 L-1.41 9.93 L-0.07 5.79 L4.28 5.79Z" fill="currentColor"/><path d="M12.00 8.30 L12.00 5.30 M15.52 10.86 L18.37 9.93 M14.17 14.99 L15.94 17.42 M9.83 14.99 L8.06 17.42 M8.48 10.86 L5.63 9.93" stroke="currentColor" stroke-width="1.1" fill="none"/><circle cx="12" cy="12" r="10.4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
 const ico=(d,n=24,w=1.8)=>`<svg viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I={
   event:'<path d="M3 8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2.5a1.5 1.5 0 0 0 0 3V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2.5a1.5 1.5 0 0 0 0-3z"/><path d="M14.5 7v2M14.5 11v2M14.5 15v2"/>',
-  ball:'<circle cx="12" cy="12" r="9"/><path d="M12 8.600 15.200 10.900 14 14.750h-4L8.800 10.900z" fill="currentColor"/><path d="M12 8.600V3M15.200 10.900l5.300-1.700M14 14.750l3.300 4.500M10 14.750l-3.300 4.500M8.800 10.900 3.500 9.200"/>',
+  person:'<circle cx="12" cy="8" r="4"/><path d="M4.500 20c.7-4 3.500-6 7.500-6s6.800 2 7.500 6"/>',
   flug:'<path d="M12 3c-.9 0-1.5 1-1.5 2.3V9L3 13.5v2l7.500-2.300v4L8 19v1.500l4-1 4 1V19l-2.500-1.800v-4L21 15.500v-2L13.500 9V5.300C13.500 4 12.900 3 12 3z"/>',
   bahn:'<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 20.500l1.500-3.500M15 20.500 13.500 17M9.500 14h.01M14.500 14h.01"/>',
   ausweis:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.500" cy="10.500" r="2"/><path d="M5.500 15.500c.5-1.600 1.600-2.300 3-2.300s2.500.7 3 2.300M14.500 9.500h3.500M14.500 13h3.500"/>',
@@ -289,7 +291,7 @@ function liste(){
   const zeile=t=>{const g=t.art==='ausweis', n=t.codes?gruppen(t.codes).length:0;
     const u=(g?[(t.mit||[]).join(', '),t.datum&&'bis '+dKurz(t.datum)]:[t.datum&&dKurz(t.datum)+(t.zeit?', '+t.zeit+' Uhr':''),t.ort]).filter(Boolean).join(' · ')||ART[t.art];
     const r=g||alt(t)?'':t.datum&&relTag(t.datum)||'';
-    return `<a class="t ${t.art}${Farbe.spiel(t)?' spiel':''}${alt(t)?' alt':''}" href="#t-${t.id}"${kStil(t)}><div class="sym">${ico(I[Farbe.spiel(t)?'ball':t.art],26)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+(g?' Codes':' Tickets'):''}</span></div><div class="r">${esc(r)}</div></a>`};
+    return `<a class="t ${t.art}${Farbe.spiel(t)?' spiel':''}${alt(t)?' alt':''}" href="#t-${t.id}"${kStil(t)}><div class="sym">${Farbe.spiel(t)?BALL:ico(I[t.art],26)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+(g?' Codes':' Tickets'):''}</span></div><div class="r">${esc(r)}</div></a>`};
   const T=akt.filter(t=>t.art!=='ausweis'), A=akt.filter(t=>t.art==='ausweis').sort((a,b)=>a.titel.localeCompare(b.titel,'de'));
   const block=(n,l)=>l.length?(filter==='alle'?`<h2>${n}</h2>`:'')+`<div class="liste">${l.map(zeile).join('')}</div>`:'';
   $('#main').innerHTML=(fehler&&fehler!=='offline'?`<div class="hinweis" role="alert">${esc(fehler)}</div>`:'')+
@@ -316,13 +318,13 @@ function karten(t){
   const gl=t.datum&&t.art!=='ausweis'?items.filter(x=>meins(x)&&x.id!==t.id&&x.art===t.art&&x.datum===t.datum&&norm(x.titel)===norm(t.titel)&&(!x.zeit||!t.zeit||x.zeit===t.zeit)&&!x.fertig===!t.fertig).map(Felder.alt):[];
   return [t,...gl].sort((a,b)=>a.id<b.id?-1:1).flatMap(x=>gruppen(x.codes||[]).map(i=>({t:x,i})));
 }
-const werHtml=c=>c.wer?`<div class="wer">${esc(c.wer)}</div>`:'';
+const werHtml=(c,klein)=>c.wer?`<div class="wer">${klein?`<span>${ico(I.person,24,2)}${esc(c.wer)}</span>`:esc(c.wer)}</div>`:'';
 function blaettern(box,fertig){let z=0;const f=()=>{clearTimeout(z);z=setTimeout(()=>fertig(Math.round(box.scrollLeft/box.clientWidth)),90)};box.addEventListener('scroll',f,{passive:true})}
 function ansicht(t){
   const K=karten(t), n=K.length; const mein=k=>k.t.id===t.id&&k.t.codes[k.i[0]].wer===ICH;
   let nr=Math.max(0,K.some(mein)?K.findIndex(mein):K.findIndex(k=>k.t.id===t.id)); // zuerst das eigene Ticket
   $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}${Farbe.spiel(t)?' spiel':''}"${kStil(t)}><div class="kopf">${Farbe.spiel(t)?Farbe.feld:''}<b>${esc(t.titel)}</b>${t.datum?`<span>${t.art==='ausweis'?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
-    ${n&&t.codes.length?`<div class="codes" id="codes">${K.map((k,x)=>`<div class="seite" data-k="${x}">${werHtml(k.t.codes[k.i[0]])}${k.i.map((i,j)=>codeHtml(k.t,i,k.t.art==='ausweis'?j===k.i.length-1||k.t.codes[i].l!==k.t.codes[k.i[k.i.length-1]].l:k.t.codes[i].l!==k.t.codes[k.i[0]].l)).join('')}</div>`).join('')}</div>${n>1?`<div class="punkte" id="zahl"></div>`:''}`:''}
+    ${n&&t.codes.length?`<div class="codes" id="codes">${K.map((k,x)=>`<div class="seite" data-k="${x}">${werHtml(k.t.codes[k.i[0]],true)}${k.i.map((i,j)=>codeHtml(k.t,i,k.t.art==='ausweis'?j===k.i.length-1||k.t.codes[i].l!==k.t.codes[k.i[k.i.length-1]].l:k.t.codes[i].l!==k.t.codes[k.i[0]].l)).join('')}</div>`).join('')}</div>${n>1?`<div class="punkte" id="zahl"></div>`:''}`:''}
     <div id="unten"></div></div></div>`;
   const da=!!$('#codes'), zahl=()=>{if($('#zahl'))$('#zahl').textContent=nr+1+' / '+n};
   mehr=false; einzelheiten(t,da?K[nr]:null,K); zahl();
@@ -334,24 +336,26 @@ function ansicht(t){
   }
   scrollTo(0,0); wach(da);
 }
-// Plätze aller Karten der Veranstaltung mit Person; [{platz, wer, k}], k = Nummer der Karte
-function plaetze(t,K){
-  if(!K.length) return t.platz?[{platz:t.platz,wer:t.mit?.length===1?t.mit[0]:''}]:[];
-  return K.map((x,k)=>{
-    const c=x.t.codes[x.i[0]], n=K.filter(y=>y.t===x.t), p=(x.t.platz||'').split(/\s*[,;/+]\s*|\s+und\s+/).filter(Boolean);
-    const l=c.l&&c.l!==c.wer?c.l:p.length===n.length?p[n.indexOf(x)]:x.t.platz||''; // „14, 15“ bei zwei Karten der Reihe nach
-    return {platz:l.replace(/^(?:Sitz)?Platz\s+(?=\S+$)/i,''),wer:c.wer||'',k};
-  }).filter(x=>x.platz||x.wer);
+// Bereich, Reihe und Platz der gezeigten Karte; was am Code steht, geht vor
+function sitzVon(t,k,K){
+  const o={bereich:t.bereich||'',reihe:t.reihe||'',platz:t.platz||''}, c=k&&t.codes[k.i[0]]; if(!c) return o;
+  if(c.l&&c.l!==c.wer){
+    const s=t.art==='event'&&/reihe|block|,/i.test(c.l)?Felder.sitz(c.l.split(/,\s*/).map((s,i)=>({s,x:0,y:i*99,h:9}))):{};
+    if(s.platz||s.reihe) for(const n in o) o[n]=s[n]||o[n]; else o.platz=c.l.replace(/^(?:Sitz)?Platz\s+(?=\S+$)/i,'');
+  }else{ // „14, 15“ bei zwei Karten: der Reihe nach
+    const eigene=K.filter(x=>x.t===t), p=o.platz.split(/\s*[,;/+]\s*|\s+und\s+/).filter(Boolean); if(eigene.length>1&&p.length===eigene.length) o.platz=p[eigene.indexOf(k)];
+  }
+  return o;
 }
 let mehr=false; // ⓘ aufgeklappt?
 function einzelheiten(t,k,K=[]){
   const g=t.art==='ausweis', ev=t.art==='event', f=(l,v,c='')=>v||v===0?`<div class="${c}"><span>${l}</span><b>${esc(v)}</b></div>`:'';
   const frist=ev&&t.datum&&t.dateien?.length?lokal(t.datum):null; frist?.setDate(frist.getDate()+1);
   const wer=k&&t.codes[k.i[0]].wer, zeile=(id,i,n)=>`<button class="zeile" id="${id}">${ico(i)}<span>${esc(n)}</span></button>`;
-  const P=g?[]:plaetze(t,K), hier=K.indexOf(k);
-  // sichtbar bleiben Ort, Bereich, Reihe und Plätze (Ingos Vorgabe), alles andere steht hinter ⓘ
-  const vorn=g?f('Inhaber',(t.mit||[]).join(', '),'ganz')+f('Ausweisnummer',t.nr,'ganz'):f(ev?'Ort':'Ort / Gate',t.ort,'ganz')+(ev?f('Bereich',t.bereich)+f('Reihe',t.reihe):'')+
-    (P.length?`<div class="ganz"><span>${P.length>1?'Plätze':'Platz'}</span><div class="plaetze">${P.map(x=>`<button type="button" ${x.k==null||P.length<2?'disabled':`data-k="${x.k}"`} class="${P.length>1&&x.k===hier?'on':''}"${P.length>1&&x.k===hier?' aria-current="true"':''}>${x.platz?`<b>${esc(x.platz)}</b>`:''}${x.wer?`<i>${esc(x.wer)}</i>`:''}</button>`).join('')}</div></div>`:'');
+  const S=sitzVon(t,k,K);
+  // sichtbar bleiben Ort, Bereich, Reihe und Platz der gezeigten Karte (Ingos Vorgabe), alles andere steht hinter ⓘ
+  const vorn=g?f('Inhaber',(t.mit||[]).join(', '),'ganz')+f('Ausweisnummer',t.nr,'ganz'):f(ev?'Ort':'Ort / Gate',t.ort,'ganz')+
+    (ev?S.bereich||S.reihe||S.platz?`<div class="drei ganz">${f('Bereich',S.bereich)+f('Reihe',S.reihe)+f('Platz',S.platz)}</div>`:'':f('Platz',S.platz,'ganz'));
   const hinten=(g?'':f('Wer kommt mit',(t.mit||[]).join(', '),'ganz'))+(gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):'')+f('Notiz',t.notiz,'ganz txt')+(g?'':f('Buchungsnummer',t.nr,'ganz'));
   $('#unten').innerHTML=`<div class="vorn"><div class="felder">${vorn}</div><button class="mehr" id="mehr" aria-label="Weitere Angaben" aria-expanded="${mehr}" aria-controls="hinten">${ico(I.info,26)}</button></div>
     <div id="hinten" ${mehr?'':'hidden'}>${hinten?`<div class="felder">${hinten}</div>`:''}
@@ -360,7 +364,6 @@ function einzelheiten(t,k,K=[]){
     ${frist?`<p class="note" style="margin:0;padding:0 16px 14px">Original verfügbar bis ${frist.toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})}</p>`:''}
     ${darf(t)?`<div class="knoepfe" style="padding:14px 16px;border-top:1px solid var(--line)"><button class="btn sec" id="fertig">${t.fertig?'Wieder aktiv':g?'Nicht mehr gültig':'Benutzt'}</button></div>`:''}</div>`;
   $('#mehr').onclick=()=>{mehr=!mehr;$('#hinten').hidden=!mehr;$('#mehr').setAttribute('aria-expanded',mehr);if(mehr)$('#hinten').scrollIntoView({block:'nearest',behavior:'smooth'})};
-  document.querySelectorAll('.plaetze [data-k]').forEach(b=>b.onclick=()=>{const c=$('#codes');c?.scrollTo({left:+b.dataset.k*c.clientWidth,behavior:'smooth'})});
   document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>original(t.dateien[+b.dataset.d]));
   $('#gib')&&($('#gib').onclick=()=>weitergeben(t,k)); $('#kal')&&($('#kal').onclick=()=>kalender(t));
   $('#fertig')&&($('#fertig').onclick=()=>{setze({...t,fertig:!t.fertig});if(!t.fertig)zurueck();else zeichne()});
