@@ -86,9 +86,9 @@ const Felder=(()=>{
   const KEIN_TITEL=/ticket|boarding|bordkarte|bestell|rechnung|www\.|https?:|@|€|\bEUR\b|\buhr\b|^datum|seite \d|google|wallet|einlass|eintritt|print|herzlich|vielen dank|gültig|buchung|auftrag|preis\b|preisgruppe|preiskategorie|\breihe\b|\bplatz\b|platzwahl|scannen|strichcode|barcode|fahrkarte|reiseplan|\beventim\b|reservix|\bGmbH\b|\be\. ?V\.|präsentiert|veranstalter|konzertdirektion|konzertbüro|bundesliga|\bsaison\b|spieltag|mwst|gebühr|\bAGB\b|^(?:von|regie|musik|mit)\s|^(?:kino|saal|eingang|tor|block)\s?\d*$|^bitte\b|konzertkasse|vorverkauf|theaterkasse/i;
   const saeubern=s=>s.replace(/\s+[|!]*(?:Il|lI|ll)[|!]*$/,'').replace(/[|_~»«"“”„©®*‚‘’¦]+/g,' ').replace(/\s+/g,' ').replace(/^[\s\-–.,:;·]+|[\s\-–.,:;·]+$/g,'').trim();
   const ADRESSE=/\b\d{5}\s+\p{Lu}|\p{L}(?:straße|strasse|str\.|allee|damm|weg|platz|ufer|chaussee|ring|markt|steig|wall|brücke|wisch|stieg|twiete|kamp|gasse|redder)\s+\d{1,4}\s?[a-z]?\b/iu;
+  // Schräge Zeilen haben zu hohe Rahmen: die Buchstabenbreite begrenzt die geschätzte Schriftgröße
+  const hoehe=a=>{const w=(a.w||[]).filter(v=>v.s.length>2&&v.r>v.x);return w.length?Math.min(a.h,2*w.reduce((n,v)=>n+v.r-v.x,0)/w.reduce((n,v)=>n+v.s.length,0)):a.h};
   function titel(z){
-    // Schräge Zeilen haben zu hohe Rahmen: die Buchstabenbreite begrenzt die geschätzte Schriftgröße
-    const hoehe=a=>{const w=(a.w||[]).filter(v=>v.s.length>2&&v.r>v.x);return w.length?Math.min(a.h,2*w.reduce((n,v)=>n+v.r-v.x,0)/w.reduce((n,v)=>n+v.s.length,0)):a.h};
     const k=z.map(a=>({...a,h:hoehe(a),s:saeubern(a.s)})).filter(a=>/\p{L}{3}/u.test(a.s)&&a.s.length<=70&&!KEIN_TITEL.test(a.s)&&!ADRESSE.test(a.s)&&!z.some(b=>b.x>a.x&&Math.abs(b.y-a.y)<a.h&&/^\D{0,3}\d{5}(?!\d)/.test(b.s))&&!daten(a.s).length&&!zone(a.s)&&(a.s.match(/[\p{L}\s]/gu)||[]).length>a.s.length*.6);
     // Schriftgröße zählt; Spielstätten nur, wenn sonst nichts groß genug ist, und einzelne kurze Wörter sind oft Lesereste
     const note=a=>a.h*(ortIn(a.s)?.6:1)*(a.s.length<5?.6:1)*((a.c??90)<65?.7:1);
@@ -110,10 +110,18 @@ const Felder=(()=>{
   const ortIn=s=>!/orchester|ensemble|quartett|\bchor\b/i.test(s)&&(HAUS.test(s)||NAMEN.test(s));
   // „SCHMIDTS TIVOLI Spielbudenplatz 27-28, 20359 Hamburg“ → nur der Name
   const ohneAdresse=s=>s.replace(/[\s,·|-]*\b\d{5}\s+\p{Lu}.*$/u,'').replace(/[\s,·|-]*(?:(?:Am|An der|An den|Auf der|Bei der|Bei den|Im|Alte[rs]?|Neue[rs]?|Große[rs]?|Kleine[rs]?)\s)?[\p{L}.-]+(?:\s?(?:straße|strasse|str\.|allee|damm|weg|platz|ufer|chaussee|ring|markt|steig|wall|brücke))\s+\d{1,4}\b.*$/iu,'');
+  const FIRMA=/\b(?:gmbh?|mbh|kg|ohg|ug|ag)\b|\be\. ?V\.|\p{L}*betr(?:\.|iebs\p{L}*)/iu;
   function ort(z,titel){
-    const gut=a=>{const s=saeubern(ohneAdresse(a.s)).replace(/\s[I|l1]$/,'');return s.length>=3&&s.length<=60&&/\p{L}{3}/u.test(s)&&!/€|www|\.(?:de|com|net|org|eu|hamburg)\b|https?:|@|einlass|veranstalter|präsentiert|GmbH|ticket|anstoß|\buhr\b|^heute|\d{4}|\bmwst\b/i.test(s)&&!daten(a.s).length&&!(titel&&(titel.toLowerCase().includes(s.toLowerCase())||s.toLowerCase().includes(titel.toLowerCase())))?s:''};
+    const gut=a=>{const s=saeubern(ohneAdresse(a.s).replace(/\s+\p{L}*(?:betr\.|betriebs).*$/iu,'')).replace(/\s[I|l1]$/,'');return s.length>=3&&s.length<=60&&/\p{L}{3}/u.test(s)&&!/€|www|\.(?:de|com|net|org|eu|hamburg)\b|https?:|@|einlass|veranstalter|präsentiert|GmbH|ticket|anstoß|\buhr\b|^heute|\d{4}|\bmwst\b/i.test(s)&&!daten(a.s).length&&!(titel&&(titel.toLowerCase().includes(s.toLowerCase())||s.toLowerCase().includes(titel.toLowerCase())))?s:''};
     const f=feld(z,'(?:veranstaltungs|spiel)?ort|venue|location|spielst[äa]tte|veranstaltungsst[äa]tte',/\p{L}{3}/u), g=f&&gut({s:f}), raum=/^(?:(?:gro|klein)\p{L}*(?: (?:haus|saal|bühne))?|saal.*|studio.*|foyer)$/iu.test(g); if(g&&!raum) return schoen(g); // „Großes Haus“ allein sagt nicht, wo
-    for(const re of [NAMEN,HAUS]){const a=z.find(a=>re.test(a.s)&&ortIn(a.s)&&gut(a));if(a)return schoen(gut(a))}
+    // Der Spielort ist meist größer gedruckt als die Anschrift des Veranstalters: Schriftgröße zählt, Firmenzeilen kaum
+    const firma=a=>z.some(b=>Math.abs(b.y-a.y)<Math.max(a.h,b.h)*.9&&(FIRMA.test(b.s)||ADRESSE.test(b.s)||/\b\d{5}\b|\.de\b/.test(b.s)));
+    const orte=z.filter(a=>ortIn(a.s)&&gut(a)).map(a=>({s:gut(a),n:hoehe(a)*(NAMEN.test(a.s)?1.3:1)*(firma(a)?.4:1)*((a.c??90)<65?.7:1)}));
+    if(orte.length){
+      let b=orte.reduce((m,a)=>a.n>m.n*1.1?a:m);
+      if(!/\s/.test(b.s)) b=orte.find(a=>a.s.length<30&&a.s.toLowerCase().includes(' '+b.s.toLowerCase()))||b; // „Tivoli“ aus dem Logo, „Schmidts Tivoli“ steht woanders
+      return schoen(b.s);
+    }
     if(g) return schoen(g);
     // sonst das, was vor oder über der Anschrift steht
     const i=z.findIndex(a=>/\b\d{5}\s+\p{Lu}\p{Ll}/u.test(a.s)); if(i<0) return '';
@@ -133,14 +141,15 @@ const Felder=(()=>{
     }else{
       const k=ds.filter(x=>x.d>=heute()&&!NEBEN.test(x.zeile)), TAG=/\b(?:Mo|Di|Mi|Do|Fr|Sa|So)(?:\.|,|\s|\p{Ll}*tag|ttwoch|nnabend)/u, t=k.find(x=>x.z&&TAG.test(x.vor))||k.find(x=>x.z)||k.find(x=>x.j&&TAG.test(x.vor))||k.find(x=>x.j)||k[0]||ds.find(x=>x.z&&!NEBEN.test(x.zeile));
       setze('datum',t?.d);
-      const label=feld(z,'beginn|start|uhrzeit|abflug|abfahrt|departure|showtime|zeit',/\d[:.]\d\d/), nach=txt.match(/(?:beginn|anstoß|anpfiff|abflug|abfahrt|start|departure|(?<!einlass )\bab)\b[^\d\n]{0,12}(\d{1,2}[:.]\d\d)/i), vor=txt.match(/(\d{1,2}[:.]\d\d)(?:\s?Uhr)?\s*(?:beginn|abflug|abfahrt)/i);
+      const label=feld(z,'beginn|start|uhrzeit|abflug|abfahrt|departure|showtime|zeit',/\d[:.]\d\d/), nach=txt.match(/(?:beginn|anstoß|anpfiff|abflug|abfahrt|start|departure|(?<!einlass )\bab)\b[^\d\n]{0,12}(\d{1,2}[:.]\d\d)(?![.:]?\d)/i), vor=txt.match(/(?<![\d.:])(\d{1,2}[:.]\d\d)(?:\s?Uhr)?\s*(?:beginn|abflug|abfahrt)/i);
       setze('zeit',zeitIn(nach?.[1]||label||vor?.[1]||'')||t?.z||(d.datum&&(txt.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\s?Uhr/)?zeitIn(txt):'')));
       if(!d.codes?.some(c=>c.sitz)){
         const o=sitz(z);
         if(d.art==='event'){for(const k of ['bereich','reihe','platz'])setze(k,o[k])}
         else setze('platz',d.art==='flug'?o.platz:sitzText({wagen:o.wagen,reihe:o.reihe,platz:o.platz}));
       }
-      const ein=txt.match(/(?:einlass|einlaß|doors)\D{0,14}(\d{1,2}[:.]\d\d)/i); if(ein&&!d.notiz) d.notiz='Einlass '+ein[1].replace('.',':')+' Uhr';
+      const ein=txt.match(/(?<!(?:beim|zum|am|vor|dem|den)\s)(?:einlass|einlaß|doors)\D{0,14}(\d{1,2}[:.]\d\d)(?![.:]?\d)/i); // „beim Einlass vorlegen. 12.12.2026“ ist keine Einlasszeit
+      if(ein&&!d.notiz&&zeitIn(ein[1])&&(!d.zeit||zeitIn(ein[1])<d.zeit)) d.notiz='Einlass '+ein[1].replace('.',':')+' Uhr';
     }
     if(!d.titel&&d.art==='flug'){
       const p=txt.match(/\b([A-Z]{3})\s*(?:[-–—→>✈]+|nach|to)\s*([A-Z]{3})\b/), von=feld(z,'von|from',/^\p{Lu}/u), nach=feld(z,'nach?|to',/^\p{Lu}/u);
