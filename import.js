@@ -349,6 +349,19 @@ const Import=(()=>{
   // liest Dateien in den Entwurf d: {codes, art, titel, datum, …}; gibt [{name,typ,bytes}] zum Ablegen zurück
   // eine Karte je Seite oder Foto: ihr Platz gehört zu ihrem Code
   const sitzZu=(cs,z)=>{if(cs.length===1||cs.length===2&&cs[0].g){const o=Felder.sitz(z);if(o.platz||o.reihe||o.bereich)for(const c of cs)c.sitz=o}};
+  const alsJpg=name=>({name:name.replace(/\.[^.]+$/,'')+'.jpg',typ:'image/jpeg'});
+  // Beschnitten wird nur, wenn danach alle Codes des Fotos noch lesbar sind
+  async function beschneide(bm,cs){
+    try{
+      const b=await Zuschnitt.blatt(bm); if(!b) return null; const nur=cs.filter(c=>!c.img); if(!nur.length) return b;
+      const n=await createImageBitmap(new Blob([b],{type:'image/jpeg'})), da=await alleCodes([2400,1200],m=>pixel(n,m)); n.close();
+      const id=c=>c.f+'|'+(c.b||c.t); return nur.every(c=>da.some(x=>id(x)===id(c)))?b:null;
+    }catch{return null}
+  }
+  // nachträglich aus dem Formular
+  async function beschnitten(d,bytes){
+    const bm=await createImageBitmap(new Blob([bytes],{type:d.typ})), cs=await alleCodes([2400,1200],m=>pixel(bm,m)), b=await beschneide(bm,cs); bm.close(); return b&&{...alsJpg(d.name),bytes:b,ganz:{name:d.name,typ:d.typ,bytes}};
+  }
   async function dateien(files,d,melde=()=>{}){
     const anh=[]; const seiten=[]; let ohneText=false;
     for(const f of files){
@@ -372,8 +385,9 @@ const Import=(()=>{
         anh.push({name:f.name,typ:'application/pdf',bytes:b});
       }else if(a==='bild'){
         let bm; try{bm=await createImageBitmap(f)}catch{throw new Error('„'+f.name+'“ lässt sich nicht als Bild öffnen.')}
-        const cs=await alleCodes([2400,1200,...(Math.max(bm.width,bm.height)>2600?[5000]:[])],m=>pixel(bm,m)); d.codes.push(...cs); melde('Lese den Text …'); try{const z=await text(fuerText(bm)); seiten.push(z); sitzZu(cs,z)}catch{ohneText=true} bm.close();
-        anh.push({name:f.name,typ:f.type||'image/jpeg',bytes:b});
+        const cs=await alleCodes([2400,1200,...(Math.max(bm.width,bm.height)>2600?[5000]:[])],m=>pixel(bm,m)); d.codes.push(...cs); melde('Lese den Text …'); try{const z=await text(fuerText(bm)); seiten.push(z); sitzZu(cs,z)}catch{ohneText=true}
+        const kurz=Zuschnitt.istFoto(f.type,bm.width,bm.height)?await beschneide(bm,cs):null; bm.close();
+        anh.push(kurz?{...alsJpg(f.name),bytes:kurz,ganz:{name:f.name,typ:f.type||'image/jpeg',bytes:b}}:{name:f.name,typ:f.type||'image/jpeg',bytes:b});
       }else throw new Error('„'+f.name+'“ ist weder PDF noch Bild noch Wallet-Datei.');
     }
     // erneut gelesene Codes nicht doppelt führen, aber die Zuordnung zum Strichcode übernehmen
@@ -395,5 +409,5 @@ const Import=(()=>{
     const p=await oeffnePdf(bytes), w=Math.min(2400,Math.max(1400,innerWidth*devicePixelRatio*1.6));
     for(let i=1;i<=p.numPages;i++) ziel.append(await seite(await p.getPage(i),w));
   }
-  return {bild,dateien,pdfSeiten,linear:f=>LINEAR.test(f)};
+  return {bild,dateien,beschnitten,pdfSeiten,linear:f=>LINEAR.test(f)};
 })();

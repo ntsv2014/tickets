@@ -102,6 +102,7 @@ textarea{resize:vertical;min-height:80px;display:block}
 .fc img{width:60px;height:60px;object-fit:contain}
 .knoepfe.unter{flex-direction:column}
 .fc input{flex:1}
+.zu{flex:none;border:1px solid var(--line);border-radius:999px;background:none;min-height:40px;padding:0 14px;font-size:14px}
 dialog{border:0;border-radius:18px;background:var(--card);color:var(--fg);padding:20px;width:min(420px,calc(100vw - 28px));max-height:calc(100dvh - 40px);overflow:auto}
 dialog::backdrop{background:rgba(15,8,20,.55)}
 dialog h3{margin:0 0 12px;font-size:18px}

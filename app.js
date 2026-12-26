@@ -518,7 +518,7 @@ function formular(){
     ${eltern()?mitHtml(e)+sichtHtml(e):''}
     <label>${g?'Codes':'Tickets'}</label>${gruppen(e.codes).map((G,x)=>`<div class="karte">${G.map((i,j)=>{const c=e.codes[i];return `<div class="fc"><div class="bild"><img data-c="${i}" alt=""></div>${j?`<span class="note" style="flex:1;margin:0">Barcode dazu</span>`:`<div style="flex:1"><input data-l="${G}" value="${esc(c.l)}" placeholder="${g?'Bezeichnung':'Platz'}" aria-label="Platz oder Bezeichnung für Ticket ${x+1}" autocomplete="off">${!g&&e.mit?.length?`<select data-w="${G}" aria-label="Person für Ticket ${x+1}"><option value="">Für wen?</option>${e.mit.map(p=>`<option ${p===c.wer?'selected':''}>${esc(p)}</option>`).join('')}</select>`:''}</div>`}<button type="button" class="ib" style="background:none;color:var(--mute)" data-cx="${i}" aria-label="Code entfernen">${ico(I.weg,22)}</button></div>`}).join('')}</div>`).join('')}
     <button type="button" class="btn sec" id="cneu" style="width:100%">Code eintippen</button>
-    <label>Originale</label>${[...e.dateien.map((d,i)=>['d'+i,d.name]),...e.anh.map((d,i)=>['a'+i,d.name])].map(([k,n])=>`<div class="fc"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(n)}</span><button type="button" class="ib" style="background:none;color:var(--mute)" data-dx="${k}" aria-label="Datei entfernen">${ico(I.weg,22)}</button></div>`).join('')}
+    <label>Originale</label>${[...e.dateien.map((d,i)=>['d'+i,d]),...e.anh.map((d,i)=>['a'+i,d])].map(([k,d])=>`<div class="fc"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(d.name)}</span>${d.typ.startsWith('image/')?`<button type="button" class="zu" data-zu="${k}">${d.ganz?'Ganzes Foto':'Beschneiden'}</button>`:''}<button type="button" class="ib" style="background:none;color:var(--mute)" data-dx="${k}" aria-label="Datei entfernen">${ico(I.weg,22)}</button></div>`).join('')}
     <button type="button" class="btn sec" id="dneu" style="width:100%">Datei hinzufügen</button>
     ${g?'':`<label class="haken"><input type="checkbox" id="kalJa" ${e.kal?'checked':''}><span>Nach dem Speichern in den Kalender eintragen</span></label>`}
     <p class="err" id="fErr" role="alert"></p>
@@ -537,6 +537,19 @@ function formular(){
   if(e.art==='event'){katZ();$('#titel').addEventListener('input',katZ);$('#ort').addEventListener('input',katZ);
     document.querySelectorAll('.kat [data-k]').forEach(b=>b.onclick=()=>{uebernimm();e.kat=b.dataset.k===(Farbe.erkannt(e)||'allg')?'':b.dataset.k;neuZ()})}
   $('#tFarbe').onclick=()=>farbDialog(e,neuZ);
+  /* Fotos: beschneiden oder zurück zum ganzen Bild. Gespeicherte Fotos werden erst beim Speichern ersetzt. */
+  document.querySelectorAll('[data-zu]').forEach(b=>b.onclick=async()=>{
+    uebernimm(); const k=b.dataset.zu, i=+k.slice(1); b.disabled=true;
+    try{
+      if(k[0]==='a'&&e.anh[i].ganz) e.anh[i]={...e.anh[i].ganz,id:e.anh[i].id};
+      else{
+        toast('Beschneide …'); const d=k[0]==='a'?e.anh[i]:e.dateien[i], n=await Import.beschnitten(d,k[0]==='a'?d.bytes:await anhang(d)); if(entwurf!==e) return;
+        if(!n){b.disabled=false;return toast('Kein Blattrand gefunden, oder die Codes wären danach nicht mehr lesbar.')}
+        toast('Foto beschnitten'); if(k[0]==='a') e.anh[i]={...n,id:d.id}; else{e.dateien.splice(i,1);e.raus.push(d.id);e.anh.push({...n,id:Krypto.id()})}
+      }
+      neuZ();
+    }catch(x){b.disabled=false;toast(x.status===0?'Ohne Netz ist diese Datei noch nicht da.':x.message)}
+  });
   $('#dneu').onclick=()=>$('#pick').click(); $('#cneu').onclick=()=>codeTippen(neuZ);
   $('#loe')&&($('#loe').onclick=async()=>{const t=finde(e.id);if(!t||!await frage('Endgültig löschen?',e.titel+(gt(t)?' wird für alle gelöscht, die es sehen.':''),'Löschen'))return;
     weg.push(...(t.dateien||[]).map(d=>d.id));for(const d of t.dateien||[])await del('f:'+d.id);
