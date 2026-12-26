@@ -3,12 +3,13 @@
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const tag=d=>/^\d{4}-\d\d-\d\d$/.test(d)?new Date(d+'T12:00:00').toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'long',year:'numeric'}):'';
 // wie in der App: Weiß bleibt auf der Kopfzeile lesbar
-const farbe=w=>{if(!w)return '';const [h,s]=w.slice(3).split(',').map(Number);return ` style="--c:${Farbe.karte(h,s)}"`};
+const farbe=(w,t)=>{if(!w)return Farbe.hsv(t)?` style="--c:${Farbe.HSVBLAU}"`:'';const [h,s]=w.slice(3).split(',').map(Number);return ` style="--c:${Farbe.karte(h,s)}"`};
 async function zeige(){
   let k; try{k=await Weitergabe.lies(location.hash.slice(1))}catch{$('#main').innerHTML='<div class="leer">Dieser Link ist unvollständig. Bitte den QR-Code noch einmal scannen.</div>';return}
   const art=['event','flug','bahn','sonst'].includes(k.a)?k.a:'sonst', wann=[tag(k.d),k.z&&k.z+' Uhr'].filter(Boolean).join(', '), sitz=[k.b,k.r&&'Reihe '+k.r,k.p&&(/^\d+\w?$/.test(k.p)?'Platz ':'')+k.p,k.l!==k.w?k.l:''].filter(Boolean).join(' · ');
+  const sicht={art,titel:k.ti}, sp=Farbe.spiel(sicht);
   document.title=k.ti||'Ticket';
-  $('#main').innerHTML=`<div class="eng"><div class="pass ${art}"${farbe(k.farbe)}><div class="kopf"><b>${esc(k.ti)}</b><span>${esc(wann)}</span></div><div class="seite">${k.w?`<div class="wer">${esc(k.w)}</div>`:''}${k.codes.map((c,i)=>`<div class="code ${/PDF417/i.test(c.f)?'pdf417':Import.linear(c.f)?'breit':''}"><img alt="${esc(c.f)}" data-c="${i}">${Import.linear(c.f)?`<small>${esc(c.t)}</small>`:''}</div>`).join('')}</div>
+  $('#main').innerHTML=`<div class="eng"><div class="pass ${art}${sp?' spiel':''}"${farbe(k.farbe,sicht)}><div class="kopf">${sp?Farbe.feld:''}<b>${esc(k.ti)}</b><span>${esc(wann)}</span></div><div class="seite">${k.w?`<div class="wer">${esc(k.w)}</div>`:''}${k.codes.map((c,i)=>`<div class="code ${/PDF417/i.test(c.f)?'pdf417':Import.linear(c.f)?'breit':''}"><img alt="${esc(c.f)}" data-c="${i}">${Import.linear(c.f)?`<small>${esc(c.t)}</small>`:''}</div>`).join('')}</div>
     <div class="felder">${k.o?`<div class="ganz"><span>Ort</span><b>${esc(k.o)}</b></div>`:''}${sitz?`<div class="ganz"><span>Platz</span><b>${esc(sitz)}</b></div>`:''}</div></div>
     <button class="btn" id="bild" style="width:100%">Als Bild speichern</button><p class="foot">Als Bild in der Galerie ist das Ticket auch ohne Netz da.</p></div>`;
   try{for(const im of document.querySelectorAll('img[data-c]')){im.src=await Import.bild(k.codes[+im.dataset.c]);await im.decode()}}

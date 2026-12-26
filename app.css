@@ -118,3 +118,21 @@ dialog .knoepfe{margin-top:16px}
 .mitte{justify-content:center}
 .farbknopf{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;margin-top:14px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--fg);text-align:left}.farbknopf .note{margin:0 0 0 auto}.punkt{width:24px;height:24px;border-radius:50%;background:var(--c)}
 dialog .pass{margin:0 0 4px}
+.familie{display:grid;grid-template-columns:repeat(4,1fr)}.familie button{padding:0 2px;overflow:hidden}
+@media(max-width:479px){.familie{grid-template-columns:1fr 1fr}}
+.vorn{position:relative;min-height:62px}.vorn .felder>div:first-child{padding-right:48px}.vorn .felder:empty{padding:0}
+.mehr{position:absolute;top:9px;right:8px;width:44px;height:44px;border:0;border-radius:50%;background:none;color:var(--acc);display:grid;place-items:center}
+.mehr[aria-expanded=true]{background:var(--soft)}
+#hinten{border-top:1px solid var(--line)}#hinten>.zeile:first-child{border-top:0}
+.plaetze{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.plaetze button{border:1px solid var(--line);border-radius:10px;background:none;color:var(--fg);padding:8px 12px;min-height:44px;opacity:1;cursor:pointer}
+.plaetze button:disabled{cursor:default}.plaetze button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.plaetze i{font-style:normal;font-size:16px}.plaetze b+i{margin-left:7px}
+/* Fußballspiele: gemähter Rasen und Spielfeldlinien in der Kartenfarbe */
+.spiel .kopf,.t.spiel .sym{background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.08) 0 28px,transparent 28px 56px)}
+.spiel .kopf{position:relative;overflow:hidden;min-height:92px;display:flex;flex-direction:column;justify-content:center}
+.spiel .kopf>b,.spiel .kopf>span{position:relative}
+.platz{position:absolute;inset:0;width:100%;height:100%;opacity:.24}
+.t.spiel .sym{background-size:auto}
+.t.spiel::after{content:"";position:absolute;right:-32px;top:50%;width:56px;height:56px;margin-top:-28px;border:2px solid var(--c);border-radius:50%;opacity:.28;pointer-events:none}
+.t.spiel::before{content:"";position:absolute;right:-1px;top:0;bottom:0;border-right:2px solid var(--c);opacity:.28;pointer-events:none}

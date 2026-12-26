@@ -5,6 +5,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const ico=(d,n=24,w=1.8)=>`<svg viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I={
   event:'<path d="M3 8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2.5a1.5 1.5 0 0 0 0 3V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2.5a1.5 1.5 0 0 0 0-3z"/><path d="M14.5 7v2M14.5 11v2M14.5 15v2"/>',
+  ball:'<circle cx="12" cy="12" r="9"/><path d="M12 8.600 15.200 10.900 14 14.750h-4L8.800 10.900z" fill="currentColor"/><path d="M12 8.600V3M15.200 10.900l5.300-1.700M14 14.750l3.300 4.500M10 14.750l-3.300 4.500M8.800 10.900 3.500 9.200"/>',
   flug:'<path d="M12 3c-.9 0-1.5 1-1.5 2.3V9L3 13.5v2l7.500-2.300v4L8 19v1.500l4-1 4 1V19l-2.500-1.800v-4L21 15.500v-2L13.500 9V5.300C13.500 4 12.900 3 12 3z"/>',
   bahn:'<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 20.500l1.500-3.500M15 20.500 13.500 17M9.500 14h.01M14.500 14h.01"/>',
   ausweis:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.500" cy="10.500" r="2"/><path d="M5.500 15.500c.5-1.600 1.600-2.300 3-2.300s2.500.7 3 2.300M14.500 9.500h3.500M14.500 13h3.500"/>',
@@ -42,7 +43,7 @@ let key=null, tresor=null, items=[], up=[], weg=[], roh=null, neuerRoh=null, fil
    Ticket-Karten folgen ihr, außer ein Ticket hat eine eigene Farbe (t.farbe, gleiche Schreibweise). Die Art zeigt das Symbol. */
 const FARBE='tickets.farbe', hs=(w=localStorage.getItem(FARBE))=>(/^hs:(\d{1,3}),(\d{1,3})$/.exec(w||'')||[]).slice(1).map(Number);
 const {rgb,dunkelheit}=Farbe;
-const kartenFarbe=w=>{const [h,k]=hs(w);return h==null?'':Farbe.karte(h,k)}, kStil=t=>{const f=kartenFarbe(t.farbe||'');return f?` style="--c:${f}"`:''};
+const kartenFarbe=w=>{const [h,k]=hs(w);return h==null?'':Farbe.karte(h,k)}, kFarbe=t=>kartenFarbe(t.farbe||'')||(Farbe.hsv(t)?Farbe.HSVBLAU:''), kStil=t=>{const f=kFarbe(t);return f?` style="--c:${f}"`:''};
 /* Balken über dem Homebutton: Chrome nimmt dafür die theme_color aus dem Manifest, das es bei der Installation speichert und
    etwa einmal am Tag erneut liest. Deshalb liegt ein Manifest mit der gewählten Farbe im Cache, der Service Worker liefert es aus. */
 let lt=0;
@@ -288,7 +289,7 @@ function liste(){
   const zeile=t=>{const g=t.art==='ausweis', n=t.codes?gruppen(t.codes).length:0;
     const u=(g?[(t.mit||[]).join(', '),t.datum&&'bis '+dKurz(t.datum)]:[t.datum&&dKurz(t.datum)+(t.zeit?', '+t.zeit+' Uhr':''),t.ort]).filter(Boolean).join(' · ')||ART[t.art];
     const r=g||alt(t)?'':t.datum&&relTag(t.datum)||'';
-    return `<a class="t ${t.art}${alt(t)?' alt':''}" href="#t-${t.id}"${kStil(t)}><div class="sym">${ico(I[t.art],26)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+(g?' Codes':' Tickets'):''}</span></div><div class="r">${esc(r)}</div></a>`};
+    return `<a class="t ${t.art}${Farbe.spiel(t)?' spiel':''}${alt(t)?' alt':''}" href="#t-${t.id}"${kStil(t)}><div class="sym">${ico(I[Farbe.spiel(t)?'ball':t.art],26)}</div><div><b>${esc(t.titel)}</b><span>${esc(u)}${n>1?' · '+n+(g?' Codes':' Tickets'):''}</span></div><div class="r">${esc(r)}</div></a>`};
   const T=akt.filter(t=>t.art!=='ausweis'), A=akt.filter(t=>t.art==='ausweis').sort((a,b)=>a.titel.localeCompare(b.titel,'de'));
   const block=(n,l)=>l.length?(filter==='alle'?`<h2>${n}</h2>`:'')+`<div class="liste">${l.map(zeile).join('')}</div>`:'';
   $('#main').innerHTML=(fehler&&fehler!=='offline'?`<div class="hinweis" role="alert">${esc(fehler)}</div>`:'')+
@@ -320,29 +321,46 @@ function blaettern(box,fertig){let z=0;const f=()=>{clearTimeout(z);z=setTimeout
 function ansicht(t){
   const K=karten(t), n=K.length; const mein=k=>k.t.id===t.id&&k.t.codes[k.i[0]].wer===ICH;
   let nr=Math.max(0,K.some(mein)?K.findIndex(mein):K.findIndex(k=>k.t.id===t.id)); // zuerst das eigene Ticket
-  $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}"${kStil(t)}><div class="kopf"><b>${esc(t.titel)}</b>${t.datum?`<span>${t.art==='ausweis'?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
+  $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}${Farbe.spiel(t)?' spiel':''}"${kStil(t)}><div class="kopf">${Farbe.spiel(t)?Farbe.feld:''}<b>${esc(t.titel)}</b>${t.datum?`<span>${t.art==='ausweis'?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
     ${n&&t.codes.length?`<div class="codes" id="codes">${K.map((k,x)=>`<div class="seite" data-k="${x}">${werHtml(k.t.codes[k.i[0]])}${k.i.map((i,j)=>codeHtml(k.t,i,j===k.i.length-1||k.t.codes[i].l!==k.t.codes[k.i[k.i.length-1]].l)).join('')}</div>`).join('')}</div>${n>1?`<div class="punkte" id="zahl"></div>`:''}`:''}
-    <div id="unten"></div></div><div id="tat"></div></div>`;
+    <div id="unten"></div></div></div>`;
   const da=!!$('#codes'), zahl=()=>{if($('#zahl'))$('#zahl').textContent=nr+1+' / '+n};
-  einzelheiten(t,da?K[nr]:null); zahl();
+  mehr=false; einzelheiten(t,da?K[nr]:null,K); zahl();
   if(da){
     document.querySelectorAll('.seite').forEach(s=>{const k=K[+s.dataset.k];male(s,k.t.codes);s.querySelectorAll('.code').forEach(b=>b.onclick=()=>gross(K,+s.dataset.k,+b.dataset.i))});
     const c=$('#codes'); c.scrollLeft=nr*c.clientWidth;
     // beim Wischen gehören Angaben und Knöpfe immer zum gezeigten Ticket
-    blaettern(c,x=>{if(x===nr||!K[x]||!c.isConnected)return;const alt=K[nr].t.id;nr=x;zahl();if(K[x].t.id!==alt){ersetze('#t-'+K[x].t.id);kopf();$('.pass').style.setProperty('--c',kartenFarbe(K[x].t.farbe||'')||'var(--karte)')}einzelheiten(K[x].t,K[x])});
+    blaettern(c,x=>{if(x===nr||!K[x]||!c.isConnected)return;const alt=K[nr].t.id;nr=x;zahl();if(K[x].t.id!==alt){ersetze('#t-'+K[x].t.id);kopf();$('.pass').style.setProperty('--c',kFarbe(K[x].t)||'var(--karte)')}einzelheiten(K[x].t,K[x],K)});
   }
   scrollTo(0,0); wach(da);
 }
-function einzelheiten(t,k){
+// Plätze aller Karten der Veranstaltung mit Person; [{platz, wer, k}], k = Nummer der Karte
+function plaetze(t,K){
+  if(!K.length) return t.platz?[{platz:t.platz,wer:t.mit?.length===1?t.mit[0]:''}]:[];
+  return K.map((x,k)=>{
+    const c=x.t.codes[x.i[0]], n=K.filter(y=>y.t===x.t), p=(x.t.platz||'').split(/\s*[,;/+]\s*|\s+und\s+/).filter(Boolean);
+    const l=c.l&&c.l!==c.wer?c.l:p.length===n.length?p[n.indexOf(x)]:x.t.platz||''; // „14, 15“ bei zwei Karten der Reihe nach
+    return {platz:l.replace(/^(?:Sitz)?Platz\s+(?=\S+$)/i,''),wer:c.wer||'',k};
+  }).filter(x=>x.platz||x.wer);
+}
+let mehr=false; // ⓘ aufgeklappt?
+function einzelheiten(t,k,K=[]){
   const g=t.art==='ausweis', ev=t.art==='event', f=(l,v,c='')=>v||v===0?`<div class="${c}"><span>${l}</span><b>${esc(v)}</b></div>`:'';
   const frist=ev&&t.datum&&t.dateien?.length?lokal(t.datum):null; frist?.setDate(frist.getDate()+1);
   const wer=k&&t.codes[k.i[0]].wer, zeile=(id,i,n)=>`<button class="zeile" id="${id}">${ico(i)}<span>${esc(n)}</span></button>`;
-  $('#unten').innerHTML=`<div class="felder">${f(ev?'Ort':'Ort / Gate',g?'':t.ort,'ganz')}${ev?t.bereich||t.reihe||t.platz?`<div class="drei ganz">${f('Bereich',t.bereich)+f('Reihe',t.reihe)+f('Platz',t.platz)}</div>`:'':f('Platz',t.platz)}${f(g?'Inhaber':'Wer kommt mit',(t.mit||[]).join(', '),'ganz')}${gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):''}${f('Notiz',t.notiz,'ganz txt')}${f(g?'Ausweisnummer':'Buchungsnummer',t.nr,'ganz')}</div>
+  const P=g?[]:plaetze(t,K), hier=K.indexOf(k);
+  // sichtbar bleiben Ort, Bereich, Reihe und Plätze (Ingos Vorgabe), alles andere steht hinter ⓘ
+  const vorn=g?f('Inhaber',(t.mit||[]).join(', '),'ganz')+f('Ausweisnummer',t.nr,'ganz'):f(ev?'Ort':'Ort / Gate',t.ort,'ganz')+(ev?f('Bereich',t.bereich)+f('Reihe',t.reihe):'')+
+    (P.length?`<div class="ganz"><span>${P.length>1?'Plätze':'Platz'}</span><div class="plaetze">${P.map(x=>`<button type="button" ${x.k==null||P.length<2?'disabled':`data-k="${x.k}"`} class="${P.length>1&&x.k===hier?'on':''}"${P.length>1&&x.k===hier?' aria-current="true"':''}>${x.platz?`<b>${esc(x.platz)}</b>`:''}${x.wer?`<i>${esc(x.wer)}</i>`:''}</button>`).join('')}</div></div>`:'');
+  const hinten=(g?'':f('Wer kommt mit',(t.mit||[]).join(', '),'ganz'))+(gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):'')+f('Notiz',t.notiz,'ganz txt')+(g?'':f('Buchungsnummer',t.nr,'ganz'));
+  $('#unten').innerHTML=`<div class="vorn"><div class="felder">${vorn}</div><button class="mehr" id="mehr" aria-label="Weitere Angaben" aria-expanded="${mehr}" aria-controls="hinten">${ico(I.info,26)}</button></div>
+    <div id="hinten" ${mehr?'':'hidden'}>${hinten?`<div class="felder">${hinten}</div>`:''}
     ${k&&!g?zeile('gib',I.qr,wer&&wer!==ich()?'Ticket an '+wer+' weitergeben':'Dieses Ticket weitergeben'):''}${t.datum&&!g?zeile('kal',I.kal,'In den Kalender'):''}
-    ${(t.dateien||[]).map((d,i)=>`<button class="zeile" data-d="${i}">${ico(d.typ.startsWith('image/')?I.kamera:I.datei)}<span>${esc(d.name)}</span></button>`).join('')}`;
-  $('#tat').innerHTML=`${frist?`<p class="foot" style="margin:-4px 0 14px">Original verfügbar bis ${frist.toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})}</p>`:''}
-    <div class="knoepfe">${darf(t)?`<button class="btn sec" id="fertig">${t.fertig?'Wieder aktiv':g?'Nicht mehr gültig':'Benutzt'}</button>`:''}</div>`;
-  if(!$('.felder').children.length) $('.felder').remove();
+    ${(t.dateien||[]).map((d,i)=>`<button class="zeile" data-d="${i}">${ico(d.typ.startsWith('image/')?I.kamera:I.datei)}<span>${esc(d.name)}</span></button>`).join('')}
+    ${frist?`<p class="note" style="margin:0;padding:0 16px 14px">Original verfügbar bis ${frist.toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})}</p>`:''}
+    ${darf(t)?`<div class="knoepfe" style="padding:14px 16px;border-top:1px solid var(--line)"><button class="btn sec" id="fertig">${t.fertig?'Wieder aktiv':g?'Nicht mehr gültig':'Benutzt'}</button></div>`:''}</div>`;
+  $('#mehr').onclick=()=>{mehr=!mehr;$('#hinten').hidden=!mehr;$('#mehr').setAttribute('aria-expanded',mehr);if(mehr)$('#hinten').scrollIntoView({block:'nearest',behavior:'smooth'})};
+  document.querySelectorAll('.plaetze [data-k]').forEach(b=>b.onclick=()=>{const c=$('#codes');c?.scrollTo({left:+b.dataset.k*c.clientWidth,behavior:'smooth'})});
   document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>original(t.dateien[+b.dataset.d]));
   $('#gib')&&($('#gib').onclick=()=>weitergeben(t,k)); $('#kal')&&($('#kal').onclick=()=>kalender(t));
   $('#fertig')&&($('#fertig').onclick=()=>{setze({...t,fertig:!t.fertig});if(!t.fertig)zurueck();else zeichne()});
@@ -351,7 +369,7 @@ function einzelheiten(t,k){
 async function weitergeben(t,k){
   const cs=k.i.map(i=>t.codes[i]), geht=cs.filter(c=>!c.img), d=$('#dlg');
   if(!geht.length) return toast('Dieser Code geht nur als Original: Datei unten öffnen und teilen.');
-  const u=await Weitergabe.adresse({a:t.art,ti:t.titel,d:t.datum,z:t.zeit,o:t.ort,b:t.bereich,r:t.reihe,p:t.platz,l:cs[0].l,w:cs[0].wer,farbe:t.farbe||localStorage.getItem(FARBE)||'',codes:geht}), kurz=u.length<=1300;
+  const u=await Weitergabe.adresse({a:t.art,ti:t.titel,d:t.datum,z:t.zeit,o:t.ort,b:t.bereich,r:t.reihe,p:t.platz,l:cs[0].l,w:cs[0].wer,farbe:t.farbe||(Farbe.hsv(t)?'':localStorage.getItem(FARBE)||''),codes:geht}), kurz=u.length<=1300;
   const bild=kurz?await Import.bild({f:'QRCode',t:u,o:'ecLevel=L'}):'';
   d.innerHTML=`<h3>${cs[0].wer?'Ticket für '+esc(cs[0].wer):'Ticket weitergeben'}</h3>${kurz?`<img class="gibqr" alt="QR-Code zum Weitergeben" src="${bild}"><p class="note">Mit der Handykamera scannen. Dann öffnet sich nur dieses Ticket. Das ist nicht der Code für den Einlass.</p>`:'<p class="note">Der Code dieses Tickets ist für einen QR-Code zu lang. Der Link funktioniert.</p>'}<p class="note">Wer den Code oder Link hat, kann das Ticket nutzen.</p><div class="knoepfe"><button class="btn sec" id="gNo">Schließen</button><button class="btn" id="gLink">Link teilen</button></div>`;
   d.onclose=null; d.showModal(); $('#gNo').onclick=()=>d.close();
@@ -464,7 +482,7 @@ function verteile(e){
 }
 function mitHtml(e){
   const n=gruppen(e.codes).length, m=e.mit||[], gast=m.filter(p=>!FAMILIE.includes(p));
-  const g=e.art==='ausweis'; return `<label>${g?'Wem gehört der Ausweis?':'Wer kommt mit?'}</label><div class="arten event" role="group" aria-label="Familie">${FAMILIE.map(p=>`<button type="button" data-p="${p}" class="${m.includes(p)?'on':''}" aria-pressed="${m.includes(p)}">${p}</button>`).join('')}</div>
+  const g=e.art==='ausweis'; return `<label>${g?'Wem gehört der Ausweis?':'Wer kommt mit?'}</label><div class="arten event familie" role="group" aria-label="Familie">${FAMILIE.map(p=>`<button type="button" data-p="${p}" class="${m.includes(p)?'on':''}" aria-pressed="${m.includes(p)}">${p}</button>`).join('')}</div>
     ${gast.length?`<div class="arten event" style="margin-top:6px">${gast.map(p=>`<button type="button" data-p="${esc(p)}" class="on gast" aria-label="${esc(p)} entfernen">${esc(p)} ✕</button>`).join('')}</div>`:''}
     <div class="gastneu"><input id="gast" placeholder="${g?'Andere Person':'Freunde und Bekannte'}" aria-label="${g?'Name einer anderen Person':'Name von Freunden oder Bekannten'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button type="button" class="btn sec" id="gastOk">Dazu</button></div>
     ${!g&&n&&m.length&&n!==m.length?`<p class="note" style="margin:8px 0 0">${n} ${n===1?'Ticket':'Tickets'}, ${m.length} ${m.length===1?'Person':'Personen'}</p>`:''}`;
@@ -483,7 +501,7 @@ function formular(){
     ${g?inp('nr','Ausweisnummer')+inp('datum','Gültig bis','type="date"'):`<div class="zwei">${inp('datum','Datum','type="date"')}${inp('zeit','Uhrzeit','type="time"')}</div>`}
     ${g?'':inp('ort',e.art==='event'?'Ort':'Ort / Gate')}
     ${g?'':e.art==='event'?`<div class="drei">${inp('bereich','Bereich')}${inp('reihe','Reihe')}${inp('platz','Platz')}</div>`:inp('platz','Platz')}
-    <button type="button" class="farbknopf" id="tFarbe"><span class="punkt"></span><span>Farbe</span><span class="note">${e.farbe?'eigene':'wie die App'}</span></button>
+    <button type="button" class="farbknopf" id="tFarbe"><span class="punkt"></span><span>Farbe</span><span class="note">${e.farbe?'eigene':Farbe.hsv(e)?'HSV-Blau':'wie die App'}</span></button>
     <label for="notiz">Notiz</label><textarea id="notiz" rows="3">${esc(e.notiz)}</textarea>
     ${g?'':inp('nr','Buchungsnummer')}
     ${eltern()?mitHtml(e)+sichtHtml(e):''}
@@ -609,9 +627,9 @@ function info(){
 
 const RAD='<div class="frad" id="rad" role="slider" tabindex="0" aria-label="Farbe wählen: Richtung ist der Farbton, Abstand zur Mitte die Kräftigkeit" aria-valuemin="0" aria-valuemax="359"><span class="knob" id="knob"></span></div>';
 function farbDialog(e,fertig){
-  const d=$('#dlg'); let w=e.farbe||'';
-  const zeig=()=>{$('#fMuster').setAttribute('style',kStil({farbe:w}).slice(8,-1))};
-  d.innerHTML=`<h3>Farbe des Tickets</h3><div class="pass" id="fMuster"><div class="kopf"><b>${esc($('#titel').value.trim()||'Ticket')}</b></div></div><div class="farbwahl mitte">${RAD}</div><button class="btn sec" id="std" style="width:100%;margin-top:14px">Wie die App</button><div class="knoepfe"><button class="btn sec" id="faNo">Abbrechen</button><button class="btn" id="faOk">Übernehmen</button></div>`;
+  const d=$('#dlg'), n={art:e.art,titel:$('#titel').value.trim()}, sp=Farbe.spiel(n); let w=e.farbe||'';
+  const zeig=()=>{$('#fMuster').setAttribute('style',kStil({...n,farbe:w}).slice(8,-1))};
+  d.innerHTML=`<h3>Farbe des Tickets</h3><div class="pass${sp?' spiel':''}" id="fMuster"><div class="kopf">${sp?Farbe.feld:''}<b>${esc(n.titel||'Ticket')}</b></div></div><div class="farbwahl mitte">${RAD}</div><button class="btn sec" id="std" style="width:100%;margin-top:14px">${Farbe.hsv(n)?'HSV-Blau':'Wie die App'}</button><div class="knoepfe"><button class="btn sec" id="faNo">Abbrechen</button><button class="btn" id="faOk">Übernehmen</button></div>`;
   d.onclose=()=>{d.innerHTML=''}; d.showModal(); zeig();
   farbrad({lies:()=>w||localStorage.getItem(FARBE),setz:x=>{w=x;zeig()},fertig(){}});
   $('#faNo').onclick=()=>d.close(); $('#faOk').onclick=()=>{e.farbe=w;d.close();fertig()};
