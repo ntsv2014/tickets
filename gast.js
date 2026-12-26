@@ -7,10 +7,10 @@ const farbe=(w,t)=>{if(!w)return Farbe.hsv(t)?` style="--c:${Farbe.HSVBLAU}"`:''
 async function zeige(){
   let k; try{k=await Weitergabe.lies(location.hash.slice(1))}catch{$('#main').innerHTML='<div class="leer">Dieser Link ist unvollständig. Bitte den QR-Code noch einmal scannen.</div>';return}
   const art=['event','flug','bahn','sonst'].includes(k.a)?k.a:'sonst', wann=[tag(k.d),k.z&&k.z+' Uhr'].filter(Boolean).join(', '), sitz=[k.b,k.r&&'Reihe '+k.r,k.p&&(/^\d+\w?$/.test(k.p)?'Platz ':'')+k.p,k.l!==k.w?k.l:''].filter(Boolean).join(' · ');
-  const sicht={art,titel:k.ti,kat:k.kat}, sp=Farbe.spiel(sicht);
+  const sicht={art,titel:k.ti,kat:k.kat}, sp=Farbe.spiel(sicht), P=art==='event'?Plan.teile({ort:k.o},{bereich:k.b,reihe:k.r,platz:k.b?'':k.l!==k.w?k.l:''}):{vorn:'',bild:'',wege:''};
   document.title=k.ti||'Ticket';
   $('#main').innerHTML=`<div class="eng"><div class="pass ${art}${sp?' spiel':''}"${farbe(k.farbe,sicht)}><div class="kopf">${sp?Farbe.feld:''}<b>${esc(k.ti)}</b><span>${esc(wann)}</span></div><div class="seite">${k.w?`<div class="wer">${esc(k.w)}</div>`:''}${k.codes.map((c,i)=>`<div class="code ${/PDF417/i.test(c.f)?'pdf417':Import.linear(c.f)?'breit':''}"><img alt="${esc(c.f)}" data-c="${i}">${Import.linear(c.f)?`<small>${esc(c.t)}</small>`:''}</div>`).join('')}</div>
-    <div class="felder">${k.o?`<div class="ganz"><span>Ort</span><b>${esc(k.o)}</b></div>`:''}${sitz?`<div class="ganz"><span>Platz</span><b>${esc(sitz)}</b></div>`:''}</div>${art==='event'?Plan.html({ort:k.o,titel:k.ti,spiel:sp},{bereich:k.b,reihe:k.r,platz:k.b?'':k.l!==k.w?k.l:''}):''}</div>
+    <div class="felder">${k.o?`<div class="ganz"><span>Ort</span><b>${esc(k.o)}</b></div>`:''}${sitz?`<div class="ganz"><span>Platz</span><b>${esc(sitz)}</b></div>`:''}</div>${P.vorn}${P.bild||P.wege?`<details class="lage"><summary>${P.bild?'Lageplan und Weg':'Weg'}</summary>${P.bild}${P.wege}</details>`:''}</div>
     <button class="btn" id="bild" style="width:100%">Als Bild speichern</button><p class="foot">Als Bild in der Galerie ist das Ticket auch ohne Netz da.</p></div>`;
   try{for(const im of document.querySelectorAll('img[data-c]')){im.src=await Import.bild(k.codes[+im.dataset.c]);await im.decode()}}
   catch{$('#main').insertAdjacentHTML('afterbegin','<div class="hinweis" role="alert">Der Code ließ sich nicht zeichnen. Bitte die Seite neu laden.</div>');$('#bild').disabled=true;return}

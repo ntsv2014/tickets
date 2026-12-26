@@ -145,12 +145,13 @@ dialog .pass{margin:0 0 4px}
 #main .pass .kopf{padding:14px 18px}#main .punkte{padding:2px 0 10px;font-size:14px;color:var(--mute)}
 .vorn .felder,#hinten .felder{padding:18px 18px 20px;gap:18px 16px}.vorn .drei b{font-size:20px}.mehr{top:12px}
 /* Skizze der Lage (plan.js) */
-.eingang{padding:0 18px 14px}.eingang span,.eingang small{display:block;font-size:13px;color:var(--mute)}.eingang b{font-size:20px;font-weight:650}
+.eingang{padding:0 18px 14px}.eingang span{display:block;font-size:13px;color:var(--mute)}.eingang b{font-size:20px;font-weight:650}
 figure{margin:0;padding:0 14px 16px;text-align:center}
 .plan{display:block;width:100%;max-width:400px;margin:0 auto}
 .plan .block{fill:var(--line);stroke:var(--card);stroke-width:1.500}.plan .an{fill:var(--c);stroke:var(--fg)}
 .plan .rasen{fill:none;stroke:var(--mute);opacity:.6}.plan .linie{fill:none;stroke:var(--mute);opacity:.35}.plan .buehne{fill:var(--line)}.plan .reihe{stroke:#fff;stroke-width:3;stroke-linecap:round}
 .plan .weg{fill:none;stroke:var(--fg);stroke-width:2.500;stroke-dasharray:.1 5;stroke-linecap:round}.plan .drin{stroke-dasharray:none;stroke-width:2}.plan .saum{fill:none;stroke:var(--card);stroke-width:5}
 .plan .torpunkt{fill:var(--c);stroke:var(--fg);stroke-width:1.500}.plan .ziel{fill:#fff;stroke:var(--fg)}.plan .rad *{fill:none;stroke:var(--fg);stroke-width:1.500;stroke-linecap:round;stroke-linejoin:round}
-a.radroute{color:inherit;text-decoration:none}
+a.zeile{color:inherit;text-decoration:none}#hinten figure,.lage figure{padding-top:14px}#hinten{border-top:1px solid var(--line)}#hinten>.zeile:first-child{border-top:0}
+.lage{border-top:1px solid var(--line)}.lage summary{padding:14px 16px;cursor:pointer;min-height:50px}
 .plan text{font-size:12px;fill:var(--mute)}.plan .da{font-weight:700;fill:var(--fg)}
