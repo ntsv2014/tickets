@@ -218,6 +218,7 @@ async function abgleich(){
   if(nochmal){nochmal=false;return abgleich()}
   // nur neu zeichnen, wenn sich etwas geändert hat; ein offenes Formular bleibt unberührt
   if(phase==='offen'&&!entwurf&&location.hash!=='#info'&&(vorher!==bild()||(fehler!==alterFehler&&!location.hash))) zeichne(); else kopf();
+  neuLaden();
 }
 // Originale von Events: am Tag nach dem Event noch da, danach gelöscht. Der Eintrag selbst bleibt.
 function raeumeAuf(){
@@ -279,7 +280,7 @@ let tief=history.state?.t||0;
 function ersetze(url,t=tief){tief=t;history.replaceState({t},'',url||location.href)}
 function zurueck(){if(tief>0)history.back();else{ersetze(location.pathname,0);zeichne()}}
 function zeichne(){
-  if(phase==='offen'&&location.hash!=='#form') entwurf=null;
+  if(phase==='offen'&&location.hash!=='#form'&&entwurf){entwurf=null;merke([])}
   kopf();
   if(phase==='start'){$('#main').innerHTML='';return}
   if(phase!=='offen') return zugang();
@@ -288,7 +289,7 @@ function zeichne(){
   if(h==='#form'&&entwurf) return formular();
   if(h.startsWith('#t-')&&finde(h.slice(3))) return ansicht(finde(h.slice(3)));
   if(h){ersetze(location.pathname);kopf()}
-  liste();
+  liste(); neuLaden();
 }
 function liste(){
   gezeigt=fehler;
@@ -441,37 +442,55 @@ async function weiter(f){
 /* ---------- Hinzufügen und Bearbeiten ---------- */
 const leer=()=>({neu:true,id:Krypto.id(),art:'',titel:'',datum:'',zeit:'',ort:'',bereich:'',reihe:'',platz:'',nr:'',notiz:'',von:ICH,mit:FAMILIE.includes(ich())?[ich()]:[],codes:[],dateien:[],anh:[],raus:[]});
 /* Erst alle Scans, Fotos und Dateien sammeln; das Formular öffnet sich nach dem letzten */
-let stapel=[], bilder=[];
-function neu(){stapel=[];sammeln()}
-function sammeln(err=''){
+let stapel=[], bilder=[], liest=false, neueFassung=false;
+/* Was hinzugefügt, aber noch nicht gespeichert ist, liegt verschlüsselt auf dem Gerät. Startet die App dazwischen neu
+   (Android räumt Speicher frei, neue Fassung), sind die Fotos beim nächsten Öffnen wieder da. */
+let gemerkt=[], merkKette=Promise.resolve();
+function merke(files){
+  if(!files.length&&!gemerkt.length) return; gemerkt=files;
+  merkKette=merkKette.then(async()=>{
+    if(gemerkt!==files||!key) return; if(!files.length) return del('stapel');
+    const l=[]; for(const f of files) l.push(f.zu??={name:f.name,typ:f.type,foto:f.foto,b:await Krypto.zu(key,'stapel',new Uint8Array(await f.arrayBuffer()))});
+    if(gemerkt===files) await put('stapel',l);
+  }).catch(()=>{});
+}
+async function holeGemerkt(){
+  if(geteilt.length||stapel.length||entwurf||liest||gemerkt.length) return; const l=await get('stapel').catch(()=>null); if(!l?.length) return;
+  try{const fs=[];for(const zu of l) fs.push(Object.assign(new File([await Krypto.auf(key,'stapel',zu.b)],zu.name,{type:zu.typ}),{foto:zu.foto,zu}));if(stapel.length||entwurf||liest||location.hash||$('#dlg').open) return;stapel=fs;gemerkt=[...fs];sammeln('','Noch nicht gespeichert. „Fertig“ liest sie erneut ein.')}catch{await del('stapel')}
+}
+// neue Fassung zeigen, aber nie, während gelesen, eingegeben, abgeglichen oder ein Ticket gezeigt wird
+const neuLaden=()=>{if(neueFassung&&!liest&&!laeuft&&!entwurf&&!location.hash&&!$('#dlg').open&&phase==='offen')location.reload()};
+function neu(){stapel=[];if(!liest)merke([]);sammeln()}
+function sammeln(err='',hinweis=''){
   const d=$('#dlg'), n=stapel.length; bilder.forEach(URL.revokeObjectURL); bilder=[];
   const vorschau=f=>{if(!f.type.startsWith('image/'))return ico(I.datei);const u=URL.createObjectURL(f);bilder.push(u);return `<img src="${u}" alt="">`};
   d.innerHTML=`<h3>${n?n+(n===1?' Datei':' Dateien'):'Hinzufügen'}</h3>${n?`<div class="stapel">${stapel.map((f,i)=>`<div class="fc"><div class="mini">${vorschau(f)}</div><span>${esc(f.foto?'Foto '+f.foto:f.name)}</span><button class="ib" style="background:none;color:var(--mute)" data-sx="${i}" aria-label="Entfernen">${ico(I.weg,22)}</button></div>`).join('')}</div>`:''}
-    ${err?`<p class="err" role="alert">${esc(err)}</p>`:''}<button class="wahl" id="w2">${ico(I.kamera)}<span>${n?'Weiteres Foto':'Foto aufnehmen'}</span></button><button class="wahl" id="w1">${ico(I.datei)}<span>${n?'Weitere Dateien':'PDF, Bild oder Wallet-Datei'}</span></button>${n?'':`<button class="wahl" id="w3">${ico(I.stift)}<span>Von Hand eingeben</span></button>`}
+    ${hinweis?`<p class="note" style="margin:12px 0">${hinweis}</p>`:''}${err?`<p class="err" role="alert">${esc(err)}</p>`:''}<button class="wahl" id="w2">${ico(I.kamera)}<span>${n?'Weiteres Foto':'Foto aufnehmen'}</span></button><button class="wahl" id="w1">${ico(I.datei)}<span>${n?'Weitere Dateien':'PDF, Bild oder Wallet-Datei'}</span></button>${n?'':`<button class="wahl" id="w3">${ico(I.stift)}<span>Von Hand eingeben</span></button>`}
     <div class="knoepfe"><button class="btn sec" id="w0">Abbrechen</button>${n?'<button class="btn" id="wOk">Fertig</button>':''}</div>`;
-  d.onclose=()=>{bilder.forEach(URL.revokeObjectURL);bilder=[]}; if(!d.open) d.showModal();
-  $('#w0').onclick=()=>{stapel=[];d.close()}; $('#w1').onclick=()=>$('#pick').click(); $('#w2').onclick=()=>$('#cam').click();
-  d.querySelectorAll('[data-sx]').forEach(b=>b.onclick=()=>{stapel.splice(+b.dataset.sx,1);sammeln()});
+  d.onclose=()=>{bilder.forEach(URL.revokeObjectURL);bilder=[]}; if(!d.open){d.showModal();$('#wOk')?.focus({focusVisible:false})}
+  $('#w0').onclick=()=>{stapel=[];if(!liest)merke([]);d.close()}; $('#w1').onclick=()=>$('#pick').click(); $('#w2').onclick=()=>$('#cam').click();
+  d.querySelectorAll('[data-sx]').forEach(b=>b.onclick=()=>{stapel.splice(+b.dataset.sx,1);merke([...stapel]);sammeln()});
   if(n) $('#wOk').onclick=()=>{const f=stapel;stapel=[];d.close();hinein(f)};
   else $('#w3').onclick=()=>{d.close();entwurf={...leer(),art:filter==='ausweis'?'ausweis':'event'};location.hash='form'};
 }
 function dazu(files,foto){
   if(!files.length) return;
-  if(location.hash==='#form'&&entwurf) return hinein(files); // im offenen Formular direkt ergänzen
+  if(location.hash==='#form'&&entwurf){merke([...gemerkt,...files]);return hinein(files)} // im offenen Formular direkt ergänzen
   for(const f of files){if(foto)f.foto=Math.max(0,...stapel.map(x=>x.foto||0))+1;stapel.push(f)}
-  sammeln();
+  merke([...stapel]); sammeln();
 }
 async function hinein(files){
   if(!files.length) return;
   // im offenen Formular ergänzen, sonst neuer Eintrag
   const d=entwurf||leer(), form=location.hash==='#form'&&entwurf; if(form) uebernimm(); else if(filter==='ausweis') d.art='ausweis'; // in der Rubrik Ausweise hinzugefügt
-  toast('Lese '+(files.length>1?files.length+' Dateien':'Datei')+' …'); clearTimeout(tt);
+  toast('Lese '+(files.length>1?files.length+' Dateien':'Datei')+' …'); clearTimeout(tt); liest=true;
   try{
     const vor=d.codes.length, a=await Import.dateien(files,d,s=>{toast(s);clearTimeout(tt)});
     d.anh.push(...a.map(x=>({...x,id:Krypto.id()})));
     const n=d.codes.length-vor; toast(a.ohneText?'Text nicht lesbar, bitte von Hand ergänzen':n?(n===1?'Ein Code erkannt':n+' Codes erkannt')+', Angaben bitte prüfen':'Kein Code erkannt, Angaben bitte prüfen');
     entwurf=d; verteile(d); if(location.hash==='#form') zeichne(); else location.hash='form';
   }catch(e){if(form)toast(e.message);else{$('#toast').hidden=true;stapel=files;sammeln(e.message)}} // Scans nicht verlieren
+  liest=false;
 }
 for(const id of ['pick','cam']) $('#'+id).onchange=e=>{const f=[...e.target.files];e.target.value='';dazu(f,id==='cam')};
 function uebernimm(){
@@ -577,7 +596,7 @@ async function speichern(){
     for(const a of [...e.anh]){await put('f:'+a.id,await Krypto.zu(key,'dateien/'+a.id+'.enc',a.bytes));up.push(a.id);e.dateien.push({id:a.id,name:a.name,typ:a.typ,gr:a.bytes.length});e.anh=e.anh.filter(x=>x!==a)}
     for(const id of e.raus){weg.push(id);up=up.filter(x=>x!==id);await del('f:'+id)}
     const {neu:n,anh,raus,kal,...t}=e;
-    entwurf=null; setze(t); navigator.storage?.persist?.().catch(()=>{});
+    entwurf=null; merke([]); setze(t); navigator.storage?.persist?.().catch(()=>{});
     if(n){ersetze('#t-'+t.id);zeichne()}else zurueck();
     if(kal&&t.art!=='ausweis'){if(t.datum)kalender(t);else toast('Ohne Datum kein Kalendereintrag.')}
   }catch(x){b.disabled=false;err('Speichern auf dem Gerät ging nicht: '+x.message)}
@@ -617,7 +636,7 @@ function zugang(){
 async function oeffne(){
   const b=await get('index'); items=[]; up=await get('up')||[]; weg=await get('weg')||[];
   if(b) try{items=(await Krypto.aufJson(key,INDEX,b)).filter(t=>!t.geteilt)}catch{}
-  phase='offen'; fehler=''; zeichne(); abgleich(); teilen();
+  phase='offen'; fehler=''; zeichne(); abgleich(); teilen(); holeGemerkt();
 }
 async function start(){
   if(await get('bereich')) await kv('readwrite',s=>s.clear()); // Rest eines persönlichen Bereichs (v7, v8)
@@ -703,6 +722,6 @@ if('serviceWorker' in navigator){
   const alteFassung=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(()=>{});
   // neue Fassung sofort zeigen, außer es wird gerade etwas eingegeben oder ein Ticket gezeigt
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(alteFassung&&!location.hash&&!$('#dlg').open&&phase==='offen')location.reload()});
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{neueFassung=alteFassung;neuLaden()});
 }
 }
