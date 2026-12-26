@@ -2,7 +2,9 @@
 /* Lage der Karte als selbst gezeichnete Skizze, dazu der nächste Eingang des Volksparkstadions.
    Volksparkstadion: 28 Blöcke im Uhrzeigersinn ab der Ecke Nord/Ost, 1–7 Ost, 8 Ecke Süd/Ost, 9–13 Süd, 14 Ecke Süd/West (Gäste),
    15–21 West, 22 Ecke Nord/West, 23–27 Nord, 28 Ecke Nord/Ost; A, B und C sind Unter-, Mittel- und Oberrang. Die vier Eingänge liegen
-   an den Ecken. Laut hsv.de gelten alle für alle Gäste, nur bei Risikospielen gehört Süd/West dem Gästebereich (Stand 12/2026). */
+   an den Ecken. Laut hsv.de gelten alle für alle Gäste, nur bei Risikospielen gehört Süd/West dem Gästebereich (Stand 12/2026).
+   Welche Spiele das sind, veröffentlicht niemand vorab: risiko() schätzt es am Gegner (Derbys, große verfeindete oder auffällige Fanszenen).
+   Die Familie kommt mit dem Fahrrad (Ingo): Der Fahrradparkplatz liegt an der Uwe-Seeler-Allee bei Parkplatz Gelb vor der Osttribüne. */
 const Plan=(()=>{
   const RANG={A:[8,23],B:[25,38],C:[40,54]}, MX=180, MY=107, SX=78, SY=40, z=n=>Math.round(n*10)/10;
   // Fläche eines Blocks zwischen den Abständen a und b vom Spielfeld; oben liegt Ost, rechts Süd
@@ -15,12 +17,27 @@ const Plan=(()=>{
   }
   const seite=n=>n<8?'Ost':n<15?'Süd':n<22?'West':'Nord', SEITEN={Ost:[1,2,3,4,5,6,7],'Süd':[8,9,10,11,12,13,14],West:[15,16,17,18,19,20,21],Nord:[22,23,24,25,26,27,28]};
   const ECKEN={'Nord/Ost':[-1,-1],'Süd/Ost':[1,-1],'Süd/West':[1,1],'Nord/West':[-1,1]};
-  function eingang(n){ // [nächster, zweiter]; in der Mitte einer Tribüne sind beide gleich weit
-    const e=n===28?['Nord/Ost','']:n<4?['Nord/Ost','Süd/Ost']:n===4?['Nord/Ost oder Süd/Ost','']:n<8?['Süd/Ost','Nord/Ost']:n===8?['Süd/Ost','']:n<11?['Süd/Ost','Süd/West']:n===11?['Süd/Ost oder Süd/West','']:n<14?['Süd/West','Süd/Ost']:n===14?['Süd/West','']:
-      n<18?['Süd/West','Nord/West']:n===18?['Nord/West oder Süd/West','']:n<22?['Nord/West','Süd/West']:n===22?['Nord/West','']:n<25?['Nord/West','Nord/Ost']:n===25?['Nord/West oder Nord/Ost','']:['Nord/Ost','Nord/West'];
-    return e;
+  const RAD='<circle cx="6" cy="16" r="4.500"/><circle cx="22" cy="16" r="4.500"/><path d="M6 16l4.500-8h8L14 16H6M10.500 8 14 16M18.500 8 22 16M17.300 4.500h2.700M18.500 8l-1.200-3.500M8.500 6h4"/>';
+  const RISIKO=/werder|bremen|st\. ?pauli|hannover|braunschweig|hansa|rostock|dortmund|\bBVB\b|frankfurt|köln|schalke|gladbach|hertha|dynamo|dresden|magdeburg|holstein|kiel|lübeck|\bderby\b/i;
+  const risiko=titel=>RISIKO.test(titel||'');
+  // Eingang für einen Block, r: Risikospiel. In der Mitte einer Tribüne sind zwei gleich weit, dann zählt der Weg vom Fahrrad im Osten.
+  const eingang=(n,r)=>n===14?'Süd/West':n<4||n>24?'Nord/Ost':n<(r?14:12)?'Süd/Ost':n<(r?15:18)?'Süd/West':'Nord/West';
+  /* Weg außen um das Stadion zum Eingang, innen im Umlauf zum Block. s läuft im Uhrzeigersinn ab der Mitte der Osttribüne (oben),
+     gerechnet in Vierteln: k ganze Seiten und Ecken plus Anteil, damit außen und innen dieselbe Stelle denselben Wert hat. */
+  function punkt(s,r){ // 0–8: Seite Ost ab Mitte, Ecke, Süd, Ecke, West, Ecke, Nord, Ecke, Ost bis Mitte
+    s=(s%8+8)%8; const bogen=(cx,cy,w,a)=>[MX+cx+r*Math.cos(w+a*Math.PI/2),MY+cy+r*Math.sin(w+a*Math.PI/2)];
+    if(s<.5) return [MX+2*s*SX,MY-SY-r]; if(s<1.5) return bogen(SX,-SY,-Math.PI/2,s-.5); if(s<2.5) return [MX+SX+r,MY-SY+(s-1.5)*2*SY]; if(s<3.5) return bogen(SX,SY,0,s-2.5);
+    if(s<4.5) return [MX+SX-(s-3.5)*2*SX,MY+SY+r]; if(s<5.5) return bogen(-SX,SY,Math.PI/2,s-4.5); if(s<6.5) return [MX-SX-r,MY+SY-(s-5.5)*2*SY]; if(s<7.5) return bogen(-SX,-SY,Math.PI,s-6.5);
+    return [MX-SX+2*(s-7.5)*SX,MY-SY-r];
   }
-  const svg=(h,name,x)=>`<svg class="plan" viewBox="0 0 360 ${h}" role="img" aria-label="${name}">${x}</svg>`;
+  const stelle=n=>n<8?(n-4)/7:n===8?1:n<14?1.5+(n-8.5)/5:n===14?3:n<22?3.5+(n-14.5)/7:n===22?5:n<28?5.5+(n-22.5)/5:7, TOR={'Süd/Ost':1,'Süd/West':3,'Nord/West':5,'Nord/Ost':7};
+  function weg(n,rang,tor){
+    const zug=(a,b,r)=>{let d=((b-a)%8+12)%8-4;const m=Math.max(1,Math.ceil(Math.abs(d)*12));return Array.from({length:m+1},(_,i)=>punkt(a+d*i/m,r))}, pfad=l=>'M'+l.map(q=>q.map(z).join(' ')).join('L');
+    const [ra,rb]=RANG[rang]||RANG.C, ziel=stelle(n), aussen=[[MX,MY-SY-68],...zug(0,TOR[tor],61)], innen=[punkt(TOR[tor],61),...zug(TOR[tor],ziel,39),punkt(ziel,(ra+rb)/2)], [tx,ty]=punkt(TOR[tor],61), [zx,zy]=innen.at(-1);
+    return `<path class="saum" d="${pfad(aussen)}"/><path class="saum" d="${pfad(innen)}"/><path class="weg" d="${pfad(aussen)}"/><path class="weg drin" d="${pfad(innen)}"/><circle class="torpunkt" cx="${z(tx)}" cy="${z(ty)}" r="4.500"/><circle class="ziel" cx="${z(zx)}" cy="${z(zy)}" r="3"/>
+      <g class="rad" transform="translate(166 -27)">${RAD}</g><text class="da" x="200" y="-9">Fahrrad</text>`;
+  }
+  const svg=(h,name,x,o=0)=>`<svg class="plan" viewBox="-8 ${-o} 376 ${h+o}" role="img" aria-label="${name}">${x}</svg>`;
   function stadion(volkspark,n,rang,tribuene,best){
     let vorn='', s='<rect class="rasen" x="118" y="67" width="124" height="80" rx="3"/><path class="linie" d="M180 67v80M118 90h16v34h-16M242 90h-16v34h16"/><circle class="linie" cx="180" cy="107" r="13"/>';
     for(let i=1;i<29;i++) for(const r of volkspark?'ABC':'A') if(!volkspark||i!==4||r!=='B'){ // einen Block 4B gibt es nicht
@@ -29,8 +46,9 @@ const Plan=(()=>{
     s+=vorn;
     const wo=n?seite(n):tribuene, name=volkspark?{Ost:'Ost','Süd':'Süd',West:'West',Nord:'Nord'}:{Ost:'Gegengerade','Süd':'Süd',West:'Haupttribüne',Nord:'Nord'};
     for(const [t,x,y] of [['Ost',180,81],['Süd',224,111],['West',180,142],['Nord',137,111]]) s+=`<text class="${t===wo?'da':''}" x="${x}" y="${y}" text-anchor="middle">${name[t]}</text>`;
-    if(volkspark) for(const [e,[x,y]] of Object.entries(ECKEN)) s+=`<text class="tor${best.includes(e)?' da':''}" x="${MX+x*120}" y="${MY+(y<0?-86:95)}" text-anchor="${x<0?'end':'start'}">${e}</text>`;
-    return svg(214,n?`Block ${n}${rang} im Stadion`:'Tribüne im Stadion',s);
+    if(volkspark) for(const [e,[x,y]] of Object.entries(ECKEN)) s+=`<text class="tor${best===e?' da':''}" x="${MX+x*124}" y="${MY+(y<0?-90:99)}" text-anchor="${x<0?'end':'start'}">${e}</text>`;
+    if(best) s+=weg(n,rang,best);
+    return svg(214,n?`Block ${n}${rang} im Stadion, Weg vom Fahrrad über Eingang ${best}`:'Tribüne im Stadion',s,best?30:0);
   }
   function saal(b,reihe){ // Bühne oben, Parkett davor, Ränge dahinter
     const rang=/rang|galerie|balkon|empore/i.test(b), loge=/loge/i.test(b), n=rang?Math.min(3,+(/(\d)\s*\.?\s*(?:ober)?(?:rang|balkon|galerie)/i.exec(b)?.[1]||1)):0;
@@ -46,20 +64,21 @@ const Plan=(()=>{
     if(rang) for(let i=1;i<=n;i++) zone(/galerie/i.test(b)?'Galerie':/balkon/i.test(b)?'Balkon':/empore/i.test(b)?'Empore':i+'. Rang',26,i===n,6);
     return svg(y,'Lage im Saal',s);
   }
-  /* t: {ort, spiel}, S: {bereich, reihe, platz} der gezeigten Karte. Leer, wenn die Angaben für eine Skizze nicht reichen. */
+  /* t: {ort, titel, spiel}, S: {bereich, reihe, platz} der gezeigten Karte. Leer, wenn die Angaben für eine Skizze nicht reichen. */
   function html(t,S){
-    const o=t.ort||'', b=[S.bereich,S.platz].filter(Boolean).join(' '), rahmen=(bild,text)=>bild?`<figure>${bild}<figcaption>${text}</figcaption></figure>`:'';
+    const o=t.ort||'', b=[S.bereich,S.platz].filter(Boolean).join(' '), rahmen=bild=>bild?`<figure>${bild}</figure>`:'';
     const trib=/nord/i.test(b)?'Nord':/süd/i.test(b)?'Süd':/west|haupttrib/i.test(b)?'West':/\bost|gegengerade/i.test(b)?'Ost':'';
     if(/volkspark/i.test(o)){
       const m=/(?:^|[^\d])0?(\d{1,2})\s?([ABC])(?![a-zäöüß])/i.exec(b)||/block\s*0?(\d{1,2})(?!\d)/i.exec(b), n=m?+m[1]:0, r=(m?.[2]||'').toUpperCase();
-      if(n<1||n>28) return trib?rahmen(stadion(true,0,'',trib,''),'Skizze, Tribüne ungefähr'):'';
-      const [best,sonst]=eingang(n), gast=t.spiel&&best==='Süd/West'&&sonst?`Bei Risikospielen nur für Gäste, dann ${sonst}`:'';
-      return `<div class="eingang"><span>Nächster Eingang</span><b>${best}</b>${gast?`<small>${gast}</small>`:''}</div>`+rahmen(stadion(true,n,r,'',best),'Skizze, nicht maßstäblich');
+      if(n<1||n>28) return trib?rahmen(stadion(true,0,'',trib,'')):'';
+      const heikel=t.spiel&&risiko(t.titel), best=eingang(n,heikel);
+      return `<div class="eingang"><span>Bester Eingang</span><b>${best}</b>${t.spiel?`<small>${heikel?'Voraussichtlich Risikospiel, Süd/West nur für Gäste':'Voraussichtlich kein Risikospiel'}</small>`:''}</div>`+rahmen(stadion(true,n,r,'',best))+
+        '<a class="zeile radroute" href="https://www.google.com/maps/dir/?api=1&amp;travelmode=bicycling&amp;destination=Volksparkstadion%2C%20Uwe-Seeler-Allee%2C%20Hamburg" target="_blank" rel="noopener noreferrer"><svg viewBox="0 2 28 20" width="28" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+RAD+'</svg><span>Fahrradroute zum Stadion</span></a>';
     }
-    if(/millerntor/i.test(o)) return trib?rahmen(stadion(false,0,'',trib,''),'Skizze, Tribüne ungefähr'):'';
+    if(/millerntor/i.test(o)) return trib?rahmen(stadion(false,0,'',trib,'')):'';
     // Arenen und die Elbphilharmonie sind anders gebaut als ein Saal mit Bühne vorn
     if(/arena|stadion|elbphilharmonie|sporthalle|open.?air|waldbühne|stadtpark/i.test(o)) return '';
-    return rahmen(saal(S.bereich||'',S.reihe),'Skizze, kein genauer Saalplan');
+    return rahmen(saal(S.bereich||'',S.reihe));
   }
-  return {html,eingang};
+  return {html,eingang,risiko};
 })();

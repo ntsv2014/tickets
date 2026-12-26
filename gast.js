@@ -10,7 +10,7 @@ async function zeige(){
   const sicht={art,titel:k.ti,kat:k.kat}, sp=Farbe.spiel(sicht);
   document.title=k.ti||'Ticket';
   $('#main').innerHTML=`<div class="eng"><div class="pass ${art}${sp?' spiel':''}"${farbe(k.farbe,sicht)}><div class="kopf">${sp?Farbe.feld:''}<b>${esc(k.ti)}</b><span>${esc(wann)}</span></div><div class="seite">${k.w?`<div class="wer">${esc(k.w)}</div>`:''}${k.codes.map((c,i)=>`<div class="code ${/PDF417/i.test(c.f)?'pdf417':Import.linear(c.f)?'breit':''}"><img alt="${esc(c.f)}" data-c="${i}">${Import.linear(c.f)?`<small>${esc(c.t)}</small>`:''}</div>`).join('')}</div>
-    <div class="felder">${k.o?`<div class="ganz"><span>Ort</span><b>${esc(k.o)}</b></div>`:''}${sitz?`<div class="ganz"><span>Platz</span><b>${esc(sitz)}</b></div>`:''}</div>${art==='event'?Plan.html({ort:k.o,spiel:sp},{bereich:k.b,reihe:k.r,platz:k.b?'':k.l!==k.w?k.l:''}):''}</div>
+    <div class="felder">${k.o?`<div class="ganz"><span>Ort</span><b>${esc(k.o)}</b></div>`:''}${sitz?`<div class="ganz"><span>Platz</span><b>${esc(sitz)}</b></div>`:''}</div>${art==='event'?Plan.html({ort:k.o,titel:k.ti,spiel:sp},{bereich:k.b,reihe:k.r,platz:k.b?'':k.l!==k.w?k.l:''}):''}</div>
     <button class="btn" id="bild" style="width:100%">Als Bild speichern</button><p class="foot">Als Bild in der Galerie ist das Ticket auch ohne Netz da.</p></div>`;
   try{for(const im of document.querySelectorAll('img[data-c]')){im.src=await Import.bild(k.codes[+im.dataset.c]);await im.decode()}}
   catch{$('#main').insertAdjacentHTML('afterbegin','<div class="hinweis" role="alert">Der Code ließ sich nicht zeichnen. Bitte die Seite neu laden.</div>');$('#bild').disabled=true;return}

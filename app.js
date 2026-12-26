@@ -364,7 +364,7 @@ function einzelheiten(t,k,K=[]){
   const vorn=g?f('Inhaber',(t.mit||[]).join(', '),'ganz')+f('Ausweisnummer',t.nr,'ganz'):f(ev?'Ort':'Ort / Gate',t.ort,'ganz')+
     (ev?S.bereich||S.reihe||S.platz?`<div class="drei ganz">${f('Bereich',S.bereich)+f('Reihe',S.reihe)+f('Platz',S.platz)}</div>`:'':f('Platz',S.platz,'ganz'));
   const hinten=(g?'':f('Wer kommt mit',(t.mit||[]).join(', '),'ganz'))+(gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):'')+f('Notiz',t.notiz,'ganz txt')+(g?'':f('Buchungsnummer',t.nr,'ganz'));
-  $('#unten').innerHTML=`<div class="vorn"><div class="felder">${vorn}</div>${ev?Plan.html({ort:t.ort,spiel:Farbe.spiel(t)},S):''}<button class="mehr" id="mehr" aria-label="Weitere Angaben" aria-expanded="${mehr}" aria-controls="hinten">${ico(I.info,26)}</button></div>
+  $('#unten').innerHTML=`<div class="vorn"><div class="felder">${vorn}</div>${ev?Plan.html({ort:t.ort,titel:t.titel,spiel:Farbe.spiel(t)},S):''}<button class="mehr" id="mehr" aria-label="Weitere Angaben" aria-expanded="${mehr}" aria-controls="hinten">${ico(I.info,26)}</button></div>
     <div id="hinten" ${mehr?'':'hidden'}>${hinten?`<div class="felder">${hinten}</div>`:''}
     ${k&&!g?zeile('gib',I.qr,wer&&wer!==ich()?'Ticket an '+wer+' weitergeben':'Dieses Ticket weitergeben'):''}${t.datum&&!g?zeile('kal',I.kal,'In den Kalender'):''}
     ${(t.dateien||[]).map((d,i)=>`<button class="zeile" data-d="${i}">${ico(d.typ.startsWith('image/')?I.kamera:I.datei)}<span>${esc(d.name)}</span></button>`).join('')}
