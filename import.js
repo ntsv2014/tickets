@@ -277,6 +277,20 @@ const Import=(()=>{
     }
     return out;
   }
+  /* Manche Vereine kürzen den Namen schon in der Wallet-Datei („vs. Bayer 04 Le...“) und lassen den eigenen weg.
+     Erst wird in der Datei nach der vollen Fassung gesucht, dann hilft diese Liste. */
+  const VEREINE=['Bayer 04 Leverkusen','Borussia Dortmund','Borussia Mönchengladbach','FC Bayern München','RB Leipzig','VfB Stuttgart','Eintracht Frankfurt','SC Freiburg','1. FC Union Berlin','TSG Hoffenheim','SV Werder Bremen','1. FSV Mainz 05','FC Augsburg','1. FC Köln','VfL Wolfsburg','1. FC Heidenheim','FC St. Pauli','Hamburger SV','FC Schalke 04','Hertha BSC','Hannover 96','1. FC Nürnberg','Fortuna Düsseldorf','1. FC Kaiserslautern','SV Darmstadt 98','Karlsruher SC','SC Paderborn 07','SV Elversberg','1. FC Magdeburg','VfL Bochum','Holstein Kiel','Dynamo Dresden','Arminia Bielefeld','Preußen Münster','SpVgg Greuther Fürth','Eintracht Braunschweig'];
+  const HEIM=[[/\bhsv\b|hamburger sv/i,'HSV','Volksparkstadion'],[/st\.? ?pauli/i,'FC St. Pauli','Millerntor-Stadion']];
+  const ORT=v=>/\p{L}{3}/u.test(v)&&!/\d{1,2}\.\d{1,2}\.\d{2}/.test(v); // ein Datum ist kein Ort
+  function paarung(s,alles,heim){
+    const kurz=/\s*(?:\.{2,}|…)$/;
+    if(kurz.test(s)){
+      const a=s.replace(kurz,'').trim(), n=a.toLowerCase(), da=alles.flatMap(x=>x.split('\n')).filter(x=>!kurz.test(x)&&x.length<90&&x.length>a.length&&x.toLowerCase().includes(n)).sort((x,y)=>x.length-y.length)[0];
+      const gast=a.replace(/^.*\b(?:vs?\.?|gegen)\s+|^.*\s[-–]\s+/i,''), v=VEREINE.filter(x=>x.toLowerCase().startsWith(gast.toLowerCase()));
+      if(da){s=da.replace(/^(?:event|spiel|veranstaltung|partie)\s*:\s*/i,'').trim()} else if(gast.length>4&&v.length===1){s=a.slice(0,a.length-gast.length)+v[0]}
+    }
+    return heim&&/^(?:vs?\.?|gegen)\s/i.test(s)?heim+' '+s:s;
+  }
   async function pkpass(bytes,ziel){
     const z=await entpacke(bytes);
     if(!z.has('pass.json')){let n=0;for(const [k,f] of z)if(/\.pkpass$/i.test(k)){await pkpass(await f(),ziel);n++}if(!n)throw new Error('Das ist keine Wallet-Datei.');return}
@@ -288,22 +302,29 @@ const Import=(()=>{
     const art=['boardingPass','eventTicket','coupon','storeCard','generic'].find(k=>j[k]), g=j[art]||{}, prim=g.primaryFields||[];
     const F=[...(g.headerFields||[]),...prim,...(g.secondaryFields||[]),...(g.auxiliaryFields||[])].map(f=>({k:(f.key||'').toLowerCase(),l:T(f.label),v:wert(f,T)})).filter(f=>f.v);
     if(!d.art) d.art=art==='boardingPass'?(g.transitType==='PKTransitTypeAir'?'flug':g.transitType==='PKTransitTypeTrain'?'bahn':'sonst'):art==='eventTicket'?'event':art==='storeCard'?'ausweis':'sonst';
-    if(!d.titel) d.titel=art==='boardingPass'&&prim.length>1?prim.slice(0,2).map(f=>wert(f,T)).join(' → '):art==='eventTicket'&&prim[0]?wert(prim[0],T):[T(j.logoText)||T(j.organizationName),art==='coupon'?wert(prim[0]||{},T):''].filter(Boolean).join(' · ')||T(j.description);
     // neuere Karten nennen Haus, Beginn und Plätze eindeutig in „semantics“, am Pass oder an einem Feld
     const sem=Object.assign({},...['headerFields','primaryFields','secondaryFields','auxiliaryFields','backFields'].flatMap(k=>(g[k]||[]).map(f=>f.semantics||{})),j.semantics||{});
+    const find=(re,ok=()=>true)=>(F.find(f=>re.test(f.l)&&ok(f))||F.find(f=>re.test(f.k)&&ok(f)))?.v; // die Beschriftung sagt mehr als der interne Name
+    if(d.art==='event'){
+      const hinten=(g.backFields||[]).map(f=>wert(f,T)), kopf=[T(j.logoText),T(j.organizationName),T(j.description)], h=HEIM.find(x=>[...kopf,String(j.passTypeIdentifier||'')].some(t=>x[0].test(t)))||HEIM.find(x=>x[0].test(T(sem.homeTeamName)));
+      const e=(prim[0]&&wert(prim[0],T))||find(/^(?:event|veranstaltung|spiel|partie|begegnung|match|titel|title)\b/i,f=>/\p{L}{3}/u.test(f.v));
+      if(sem.homeTeamName&&sem.awayTeamName) d.titel=T(sem.homeTeamName)+' vs. '+T(sem.awayTeamName);
+      else if(e){const m=paarung(e,[T(sem.eventName),...kopf,...hinten,...Object.values(tr)],h?.[1]);d.titel=m;if(h&&m!==e&&m.startsWith(h[1]+' ')&&!sem.venueName)d.ort=find(/venue|location|\bort\b|spielort|stadion/i,f=>ORT(f.v))||h[2]}
+      else d.titel=T(sem.eventName);
+    }
+    if(!d.titel) d.titel=art==='boardingPass'&&prim.length>1?prim.slice(0,2).map(f=>wert(f,T)).join(' → '):art==='eventTicket'&&prim[0]?wert(prim[0],T):[T(j.logoText)||T(j.organizationName),art==='coupon'?wert(prim[0]||{},T):''].filter(Boolean).join(' · ')||T(j.description);
     if(d.art==='event'){
       if(!d.ort) d.ort=T(sem.venueName);
       const e=[].concat(sem.seats||[]); if(e.length===1){const q=e[0];d.bereich||=T(q.seatSection);d.reihe||=T(q.seatRow);d.platz||=T(q.seatNumber)}
     }
     const rd=(d.art==='event'&&sem.eventStartDate)||j.relevantDate||j.relevantDates?.[0]?.date||j.relevantDates?.[0]?.startDate, dt=d.art==='ausweis'?j.expirationDate:rd;
     if(dt&&!d.datum){const x=new Date(dt);if(!isNaN(x)){d.datum=x.toLocaleDateString('sv-SE');if(d.art!=='ausweis')d.zeit=x.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}}
-    const find=re=>F.find(f=>re.test(f.k)||re.test(f.l))?.v;
-    {const s=find(/seat|sitz|platz/i)||'';
-      if(d.art==='event'){const o=Felder.sitz([{s,x:0,y:0,h:9}]);d.bereich||=find(/section|block|bereich|sektor/i)||o.bereich||'';d.reihe||=find(/\brow\b|^row|reihe/i)||o.reihe||'';d.platz||=o.platz||(/^.*,\s*(\w+)$/.exec(s)?.[1])||s}
-      else d.platz||=s} if(d.art==='event') d.ort||=find(/venue|location|\bort\b|spielort/i)||'';
+    {const s=find(/seat|sitz|platz/i,f=>d.art!=='event'||!/block|bereich|sektor|section|reihe|\brow\b/i.test(f.l))||'';
+      if(d.art==='event'){const o=Felder.sitz([{s,x:0,y:0,h:9}]);{const b=F.find(f=>/^block$/i.test(f.l));if(b&&/^[A-Z\d]{1,5}$/.test(b.v))d.bereich||='Block '+b.v} d.bereich||=find(/section|block|bereich|sektor/i,f=>!/reihe|sitz|platz|datum/i.test(f.l))||o.bereich||'';d.reihe||=find(/\brow\b|^row|reihe/i,f=>!/block|sitz|platz/i.test(f.l))||o.reihe||'';d.platz||=o.platz||(/^.*,\s*(\w+)$/.exec(s)?.[1])||s}
+      else d.platz||=s} if(d.art==='event') d.ort||=find(/venue|location|\bort\b|spielort|stadion/i,f=>ORT(f.v))||'';
     // was dann noch fehlt (etwa das Datum als reiner Text), aus den beschrifteten Feldern lesen
     Felder.fuelle([F.map((f,i)=>({s:f.l&&!/^\W*$/.test(f.l)?f.l+': '+f.v:f.v,x:0,y:i*40,h:10}))],d);
-    d.notiz=[d.notiz,F.filter(f=>![d.titel,d.platz,d.ort,d.bereich,d.reihe].includes(f.v)).map(f=>(f.l?f.l+': ':'')+f.v).join('\n')].filter(Boolean).join('\n\n');
+    d.notiz=[d.notiz,F.filter(f=>![d.titel,d.platz,d.ort,d.bereich.replace(/^Block /,''),d.bereich,d.reihe].includes(f.v)&&!(d.art==='event'&&/^(?:event|veranstaltung|spiel|partie)$/i.test(f.l)&&/\.{2,}$|…$/.test(f.v))&&!(d.datum&&/^\D{0,14}\d{1,2}\.\d{1,2}\.\d{4}(?:\D{1,4}\d{1,2}:\d\d)?(?: Uhr)?$/.test(f.v))).map(f=>(f.l?f.l+': ':'')+f.v).join('\n')].filter(Boolean).join('\n\n');
     const seen=new Set();
     for(const c of j.barcodes?.length?j.barcodes.slice(0,1):[j.barcode]){
       if(!c?.message||seen.has(c.message)) continue; seen.add(c.message);
