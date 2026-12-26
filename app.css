@@ -1,6 +1,6 @@
-:root{color-scheme:light dark;--bg:#f5f1f8;--card:#fff;--fg:#21172a;--mute:#6b5f75;--line:#e4dbea;--hdr:#3d2352;--tab:#3d2352;--acc:#6d3a96;--on:#fff;--soft:#ede4f3;--err:#b42318;--karte:#6d3a96;--cf:none;--cb:normal}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#140f18;--card:#211a27;--fg:#efe8f4;--mute:#a99bb4;--line:#382d41;--hdr:#28173a;--acc:#cda6ec;--on:#24132f;--soft:#30253a;--err:#ff9b8f;--cf:invert(1);--cb:screen}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#140f18;--card:#211a27;--fg:#efe8f4;--mute:#a99bb4;--line:#382d41;--hdr:#28173a;--acc:#cda6ec;--on:#24132f;--soft:#30253a;--err:#ff9b8f;--cf:invert(1);--cb:screen}
+:root{color-scheme:light dark;--bg:#f8f2f3;--card:#fff;--fg:#21172a;--mute:#6c5a5e;--line:#e9dddf;--hdr:#681223;--tab:#681223;--acc:#981630;--on:#fff;--soft:#f2e3e6;--err:#b42318;--karte:#981630;--cf:none;--cb:normal}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#181012;--card:#261c1e;--fg:#efe8f4;--mute:#b49ca1;--line:#412f33;--hdr:#390e17;--acc:#eea0af;--on:#310c14;--soft:#362629;--err:#ff9b8f;--cf:invert(1);--cb:screen}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#181012;--card:#261c1e;--fg:#efe8f4;--mute:#b49ca1;--line:#412f33;--hdr:#390e17;--acc:#eea0af;--on:#310c14;--soft:#362629;--err:#ff9b8f;--cf:invert(1);--cb:screen}
 :root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -144,3 +144,10 @@ dialog .pass{margin:0 0 4px}
 #codes .wer span{display:inline-flex;align-items:center;gap:10px;max-width:100%;background:var(--c);color:#fff;border-radius:999px;padding:9px 22px 9px 16px;text-align:left}#codes .wer svg{flex:none}
 #main .pass .kopf{padding:14px 18px}#main .punkte{padding:2px 0 10px;font-size:14px;color:var(--mute)}
 .vorn .felder,#hinten .felder{padding:18px 18px 20px;gap:18px 16px}.vorn .drei b{font-size:20px}.mehr{top:12px}
+/* Skizze der Lage (plan.js) */
+.eingang{padding:0 18px 14px}.eingang span,.eingang small{display:block;font-size:13px;color:var(--mute)}.eingang b{font-size:20px;font-weight:650}
+figure{margin:0;padding:0 14px 16px;text-align:center}figcaption{font-size:13px;color:var(--mute);margin-top:4px}
+.plan{display:block;width:100%;max-width:400px;margin:0 auto}
+.plan .block{fill:var(--line);stroke:var(--card);stroke-width:1.500}.plan .an{fill:var(--c);stroke:var(--fg)}
+.plan .rasen{fill:none;stroke:var(--mute);opacity:.6}.plan .linie{fill:none;stroke:var(--mute);opacity:.35}.plan .buehne{fill:var(--line)}.plan .reihe{stroke:#fff;stroke-width:3;stroke-linecap:round}
+.plan text{font-size:12px;fill:var(--mute)}.plan .da{font-weight:700;fill:var(--fg)}

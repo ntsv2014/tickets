@@ -8,7 +8,7 @@ const ico=(d,n=24,w=1.8)=>`<svg viewBox="0 0 24 24" width="${n}" height="${n}" f
 const I={
   event:'<path d="M3 8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2.5a1.5 1.5 0 0 0 0 3V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2.5a1.5 1.5 0 0 0 0-3z"/><path d="M14.5 7v2M14.5 11v2M14.5 15v2"/>',
   theater:'<path d="M2.500 4.500c2.900 1 6.600 1 9.500 0v5.700c0 3.300-2 5.500-4.750 6.600C4.500 15.700 2.500 13.500 2.500 10.200z"/><path d="M5.200 8.300h.01M9.300 8.300h.01M5.300 11.500c1 1.500 2.900 1.500 3.900 0"/><path d="M15 7.700c2.200.3 4.500.1 6.500-.6v5.800c0 3.300-2 5.500-4.750 6.600-1.700-.7-3.100-1.800-3.900-3.300M15.600 11.200h.01M19 10.800h.01M15.200 15.300c1-1.300 2.700-1.300 3.700-.2"/>',
-  comedy:'<circle cx="12" cy="12" r="9"/><path d="M7 8.300l2.300 1.500L7 11.200M17 8.300l-2.300 1.500 2.300 1.400"/><path d="M7.300 13.700h9.400c-.2 2.700-2.100 4.400-4.700 4.400s-4.500-1.700-4.700-4.400z" fill="currentColor"/>',
+  comedy:'<path d="M2.800 5.300C4.300 3.600 7 3.400 9 4.700M21.200 5.300C19.700 3.600 17 3.400 15 4.700"/><circle cx="6.800" cy="10" r="3.300"/><circle cx="17.200" cy="10" r="3.300"/><path d="M10.100 9.500c1.200-.8 2.600-.8 3.800 0M10.700 9.800c-.2 2-1.500 3-1.500 4.600 0 1.300 1.200 2 2.800 2s2.800-.7 2.800-2c0-1.600-1.300-2.600-1.500-4.600"/><path d="M12 17.700c-1.600-1-3.700-.9-5 .4-.9.900-2 1.200-3.200.9 1.300 2.300 6 2.700 8.200.4 2.200 2.300 6.900 1.900 8.200-.4-1.200.3-2.300 0-3.200-.9-1.300-1.300-3.400-1.400-5-.4z" fill="currentColor"/>',
   klassik:'<path d="M9.300 19.500c-.3 1.300.6 2.300 1.900 2.300 1.500 0 2.300-1.100 2.100-2.500L11.300 6.200C11 4 11.900 2.200 13.100 2.200c1.300 0 1.700 1.800 1.200 3.500C13.500 8.500 7 9.900 7 14.300c0 2.500 2.200 4.100 4.800 4.100 2.700 0 4.500-1.600 4.500-3.800 0-2-1.500-3.300-3.300-3.300-1.700 0-3 1.100-3 2.600 0 1 .5 1.700 1.300 2.100"/>',
   pop:'<circle cx="15.800" cy="8.200" r="4.700"/><path d="M12.500 4.900l6.600 6.600M11.300 9.700 3.800 18.300l1.900 1.900 8.600-7.500"/>',
   eis:'<path d="M6 3h6.500v5.500l5 2c1.700.7 2.500 1.800 2.500 3.500v1.500H6z"/><path d="M12.500 5.800H10M12.500 8.500H10M9 15.500v4M16 15.500v4M3.500 19.500h14.700c1.500 0 2.500-.7 2.800-2"/>',
@@ -48,7 +48,7 @@ const shopKey=()=>read('einkauf.cfg')?.token||'';
 if(!cfg&&shopKey()){cfg={owner:'ntsv2014',repo:'tickets-daten',token:shopKey()};localStorage.setItem(LS,JSON.stringify(cfg))}
 let key=null, tresor=null, items=[], up=[], weg=[], roh=null, neuerRoh=null, filter='alle', entwurf=null, geteilt=[], fehler='', laeuft=false, nochmal=false, phase='start', gezeigt='';
 
-/* App-Farbe über den Farbkreis (wie in School Desk): „hs:<Farbton>,<Kräftigkeit 0–100>“, leer = Violett.
+/* App-Farbe über den Farbkreis (wie in School Desk): „hs:<Farbton>,<Kräftigkeit 0–100>“, leer = Standard, das Rot von Ingos Handy (hs:348,100), fest in app.css.
    Ticket-Karten folgen ihr, außer ein Ticket hat eine eigene Farbe (t.farbe, gleiche Schreibweise). Die Art zeigt das Symbol. */
 const FARBE='tickets.farbe', hs=(w=localStorage.getItem(FARBE))=>(/^hs:(\d{1,3}),(\d{1,3})$/.exec(w||'')||[]).slice(1).map(Number);
 const {rgb,dunkelheit}=Farbe;
@@ -59,7 +59,7 @@ let lt=0;
 function leiste(){clearTimeout(lt);lt=setTimeout(async()=>{try{
   if(!('caches' in window)) return;
   const [h,k]=hs(), dunkel=localStorage.getItem(THEME)==='dark', L=h==null?0:dunkel?14:Math.min(dunkelheit(h,k),24), S=(dunkel?60:70)*(k||0)/100;
-  const farbe=h==null?(dunkel?'#28173a':'#3d2352'):'#'+rgb(h,S,L).map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('');
+  const farbe=h==null?(dunkel?'#390e17':'#681223'):'#'+rgb(h,S,L).map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('');
   const m=await (await fetch('manifest.webmanifest?original')).json(), c=await caches.open('tickets-manifest'), da=await c.match('manifest.webmanifest');
   const neu=JSON.stringify({...m,theme_color:farbe}); if(da&&await da.text()===neu) return;
   await c.put('manifest.webmanifest',new Response(neu,{headers:{'content-type':'application/manifest+json'}}));
@@ -75,7 +75,7 @@ function faerbe(){
   el.textContent=`:root{${H}}@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${D}}}:root[data-theme=dark]{${D}}`;
 }
 const thema=t=>{faerbe();if(t==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t;
-  document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--hdr').trim()||'#3d2352'};
+  document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--hdr').trim()||'#681223'};
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>thema(localStorage.getItem(THEME)||'auto'));
 thema(localStorage.getItem(THEME)||'auto');
 
@@ -364,7 +364,7 @@ function einzelheiten(t,k,K=[]){
   const vorn=g?f('Inhaber',(t.mit||[]).join(', '),'ganz')+f('Ausweisnummer',t.nr,'ganz'):f(ev?'Ort':'Ort / Gate',t.ort,'ganz')+
     (ev?S.bereich||S.reihe||S.platz?`<div class="drei ganz">${f('Bereich',S.bereich)+f('Reihe',S.reihe)+f('Platz',S.platz)}</div>`:'':f('Platz',S.platz,'ganz'));
   const hinten=(g?'':f('Wer kommt mit',(t.mit||[]).join(', '),'ganz'))+(gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):'')+f('Notiz',t.notiz,'ganz txt')+(g?'':f('Buchungsnummer',t.nr,'ganz'));
-  $('#unten').innerHTML=`<div class="vorn"><div class="felder">${vorn}</div><button class="mehr" id="mehr" aria-label="Weitere Angaben" aria-expanded="${mehr}" aria-controls="hinten">${ico(I.info,26)}</button></div>
+  $('#unten').innerHTML=`<div class="vorn"><div class="felder">${vorn}</div>${ev?Plan.html({ort:t.ort,spiel:Farbe.spiel(t)},S):''}<button class="mehr" id="mehr" aria-label="Weitere Angaben" aria-expanded="${mehr}" aria-controls="hinten">${ico(I.info,26)}</button></div>
     <div id="hinten" ${mehr?'':'hidden'}>${hinten?`<div class="felder">${hinten}</div>`:''}
     ${k&&!g?zeile('gib',I.qr,wer&&wer!==ich()?'Ticket an '+wer+' weitergeben':'Dieses Ticket weitergeben'):''}${t.datum&&!g?zeile('kal',I.kal,'In den Kalender'):''}
     ${(t.dateien||[]).map((d,i)=>`<button class="zeile" data-d="${i}">${ico(d.typ.startsWith('image/')?I.kamera:I.datei)}<span>${esc(d.name)}</span></button>`).join('')}
@@ -627,7 +627,7 @@ function info(){
   const th=localStorage.getItem(THEME)||'auto', akt=items.filter(meins);
   $('#main').innerHTML=`<div class="eng"><div class="card"><h2>Design</h2><div class="arten sonst">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,n])=>`<button data-th="${k}" class="${k===th?'on':''}" aria-pressed="${k===th}">${n}</button>`).join('')}</div>
       <div class="farbwahl">${RAD}
-        <div><p class="note">Tippen oder ziehen: außen kräftig, zur Mitte hin grau.</p><button class="btn sec" id="std">Standard (Violett)</button></div></div></div>
+        <div><p class="note">Tippen oder ziehen: außen kräftig, zur Mitte hin grau.</p><button class="btn sec" id="std">Standard (Rot)</button></div></div></div>
     <div class="card"><h2>Hinzufügen</h2><p class="note" style="margin:0 4px">Mit + oben rechts, oder auf Android direkt aus Mail, Browser und Galerie: „Teilen“ und dann „Tickets“. Alle Tickets einer Veranstaltung nacheinander scannen, dann „Fertig“. Beim Einlass ein Ticket antippen und zur Seite wischen.</p></div>
     ${eltern()&&roh?`<div class="card"><h2>Familie</h2><p class="note" style="margin:0 4px 14px">${tresor?.kal?'Geräte mit dem Kalender-Schlüssel von School Desk verbinden sich von selbst. Alle anderen einmal per QR-Code oder Link.':'Jedes Gerät einmal per QR-Code oder Link verbinden.'}</p><div class="knoepfe unter"><button class="btn sec" id="verb">Weiteres Gerät verbinden</button><button class="btn sec" id="kopie">Familienschlüssel anzeigen</button></div></div>`:''}
     <div class="card"><h2>Sicherheit</h2><p class="note" style="margin:0 4px 14px">Titel, Codes und Originale werden auf dem Gerät mit AES-256 verschlüsselt. Im Repository „${esc(cfg.repo)}“ liegen nur unlesbare Dateien. Den Schlüssel haben nur die Geräte der Familie. Originale von Events werden nach dem Tag nach dem Event gelöscht.</p>
@@ -652,13 +652,13 @@ function farbDialog(e,fertig){
 // o: {lies, setz, fertig}; für die App-Farbe unter ⓘ und für einzelne Tickets
 function farbrad(o){
   const rad=$('#rad'), knob=$('#knob');
-  const zeig=()=>{const [h=275,k=60]=hs(o.lies()||''),r=k/2,a=h*Math.PI/180;knob.style.left=50+r*Math.sin(a)+'%';knob.style.top=50-r*Math.cos(a)+'%';knob.style.background=`hsl(${h} ${75*k/100}% 32%)`;rad.setAttribute('aria-valuenow',h)};
+  const zeig=()=>{const [h=348,k=100]=hs(o.lies()||''),r=k/2,a=h*Math.PI/180;knob.style.left=50+r*Math.sin(a)+'%';knob.style.top=50-r*Math.cos(a)+'%';knob.style.background=`hsl(${h} ${75*k/100}% 32%)`;rad.setAttribute('aria-valuenow',h)};
   const setz=w=>{o.setz(w);zeig()};
   const nimm=e=>{const b=rad.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;setz(`hs:${Math.round(Math.atan2(x,-y)*180/Math.PI+360)%360},${Math.min(100,Math.round(Math.hypot(x,y)/(b.width/2)*100))}`)};
   rad.onpointerdown=e=>{zieht=true;rad.setPointerCapture(e.pointerId);nimm(e)};
   rad.onpointermove=e=>{if(zieht)nimm(e)};
   rad.onpointerup=rad.onpointercancel=()=>{if(zieht){zieht=false;o.fertig()}};
-  rad.onkeydown=e=>{const d={ArrowRight:5,ArrowUp:5,ArrowLeft:-5,ArrowDown:-5}[e.key];if(!d)return;e.preventDefault();const [h=275,k=60]=hs(o.lies()||'');setz(`hs:${(h+d+360)%360},${k}`);o.fertig()};
+  rad.onkeydown=e=>{const d={ArrowRight:5,ArrowUp:5,ArrowLeft:-5,ArrowDown:-5}[e.key];if(!d)return;e.preventDefault();const [h=348,k=100]=hs(o.lies()||'');setz(`hs:${(h+d+360)%360},${k}`);o.fertig()};
   $('#std').onclick=()=>{setz('');o.fertig()};
   zeig();
 }
