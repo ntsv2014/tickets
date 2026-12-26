@@ -128,11 +128,15 @@ dialog .pass{margin:0 0 4px}
 .plaetze button{border:1px solid var(--line);border-radius:10px;background:none;color:var(--fg);padding:8px 12px;min-height:44px;opacity:1;cursor:pointer}
 .plaetze button:disabled{cursor:default}.plaetze button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 .plaetze i{font-style:normal;font-size:16px}.plaetze b+i{margin-left:7px}
-/* Fußballspiele: gemähter Rasen und Spielfeldlinien in der Kartenfarbe */
-.spiel .kopf,.t.spiel .sym{background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.08) 0 28px,transparent 28px 56px)}
-.spiel .kopf{position:relative;overflow:hidden;min-height:92px;display:flex;flex-direction:column;justify-content:center}
+/* Fußballspiele: Spielfeldlinien auf der Kartenfarbe */
+.spiel .kopf{position:relative;overflow:hidden;min-height:76px;display:flex;flex-direction:column;justify-content:center}
 .spiel .kopf>b,.spiel .kopf>span{position:relative}
 .platz{position:absolute;inset:0;width:100%;height:100%;opacity:.24}
-.t.spiel .sym{background-size:auto}
 .t.spiel::after{content:"";position:absolute;right:-32px;top:50%;width:56px;height:56px;margin-top:-28px;border:2px solid var(--c);border-radius:50%;opacity:.28;pointer-events:none}
 .t.spiel::before{content:"";position:absolute;right:-1px;top:0;bottom:0;border-right:2px solid var(--c);opacity:.28;pointer-events:none}
+/* Geöffnetes Ticket: Code klein, damit die Angaben ohne Blättern zu sehen sind; angetippt wird er formatfüllend */
+#codes .code{padding:6px 16px;gap:4px}#codes .code img{width:190px;max-height:190px}
+#codes .code.breit img{width:min(100%,340px);height:76px}#codes .code.pdf417 img{width:min(100%,340px);max-height:130px}
+#codes .wer{font-size:18px;padding:10px 16px 0}#codes .wer+.code{padding-top:2px}
+#main .pass .kopf{padding:10px 16px}#main .punkte{padding:0 0 8px;font-size:13px;line-height:1.2}
+.vorn .felder,#hinten .felder{padding:10px 16px 12px;gap:8px 16px}.vorn{min-height:56px}.mehr{top:6px}.vorn .felder span,#hinten .felder span{line-height:1.25}.vorn .felder b,#hinten .felder b{line-height:1.3}

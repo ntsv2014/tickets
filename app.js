@@ -322,7 +322,7 @@ function ansicht(t){
   const K=karten(t), n=K.length; const mein=k=>k.t.id===t.id&&k.t.codes[k.i[0]].wer===ICH;
   let nr=Math.max(0,K.some(mein)?K.findIndex(mein):K.findIndex(k=>k.t.id===t.id)); // zuerst das eigene Ticket
   $('#main').innerHTML=`<div class="eng"><div class="pass ${t.art}${Farbe.spiel(t)?' spiel':''}"${kStil(t)}><div class="kopf">${Farbe.spiel(t)?Farbe.feld:''}<b>${esc(t.titel)}</b>${t.datum?`<span>${t.art==='ausweis'?'Gültig bis ':''}${dLang(t.datum)}${t.zeit?', '+t.zeit+' Uhr':''}</span>`:''}</div>
-    ${n&&t.codes.length?`<div class="codes" id="codes">${K.map((k,x)=>`<div class="seite" data-k="${x}">${werHtml(k.t.codes[k.i[0]])}${k.i.map((i,j)=>codeHtml(k.t,i,j===k.i.length-1||k.t.codes[i].l!==k.t.codes[k.i[k.i.length-1]].l)).join('')}</div>`).join('')}</div>${n>1?`<div class="punkte" id="zahl"></div>`:''}`:''}
+    ${n&&t.codes.length?`<div class="codes" id="codes">${K.map((k,x)=>`<div class="seite" data-k="${x}">${werHtml(k.t.codes[k.i[0]])}${k.i.map((i,j)=>codeHtml(k.t,i,k.t.art==='ausweis'?j===k.i.length-1||k.t.codes[i].l!==k.t.codes[k.i[k.i.length-1]].l:k.t.codes[i].l!==k.t.codes[k.i[0]].l)).join('')}</div>`).join('')}</div>${n>1?`<div class="punkte" id="zahl"></div>`:''}`:''}
     <div id="unten"></div></div></div>`;
   const da=!!$('#codes'), zahl=()=>{if($('#zahl'))$('#zahl').textContent=nr+1+' / '+n};
   mehr=false; einzelheiten(t,da?K[nr]:null,K); zahl();
