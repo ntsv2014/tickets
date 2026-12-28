@@ -639,11 +639,24 @@ async function speichern(){
 }
 
 /* ---------- Zugang und Einstellungen ---------- */
+// Link aus Family Apps (#ein=): Name, GitHub-Schlüssel und Familienschlüssel in einem. Danach neu laden, weil ICH beim Laden feststeht.
+function einLink(s){try{const v=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(/#ein=([\w-]+)/.exec(s)[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));return v.n&&/^(github_pat_|gh[a-z]_)\w{20,}$/.test(v.t)?v:null}catch{return null}}
+async function nimmLink(v){
+  const n=ich(); if(n&&n!==v.n) throw new Error(`Auf diesem Gerät ist schon ${n} angemeldet.`);
+  const raw=v.f&&ausText(v.f); if(raw) await put('neuerRoh',raw);
+  localStorage.setItem('einkauf.cfg',JSON.stringify({owner:'ntsv2014',repo:'einkaufsliste-daten',path:'liste.json',name:v.n,token:v.t}));
+  localStorage.setItem(LS,JSON.stringify({owner:'ntsv2014',repo:'tickets-daten',token:v.t}));
+  if(/^[\w-]{43}$/.test(v.k||'')) localStorage.setItem('ka.kalkey',v.k);
+  location.reload();
+}
 function zugang(){
   const c=cfg||{owner:'ntsv2014',repo:'tickets-daten',token:''}, m=$('#main');
   if(phase==='token'){
-    m.innerHTML=`<div class="eng"><form class="card" id="z"><h2>Zugang zu GitHub</h2><p class="note">Am einfachsten: die Einkaufsliste in diesem Browser anmelden und Tickets neu öffnen. Dann geht es von selbst.</p><p class="note">Sonst hier den GitHub-Schlüssel einfügen. Er beginnt mit „github_pat_“ und braucht Zugriff auf „${esc(c.repo)}“ (Contents: Read and write). Der Familienschlüssel ist ein anderer.</p>
+    m.innerHTML=`<div class="eng"><div class="card"><h2>Mit Link anmelden</h2><p class="note">Der Link kommt aus Family Apps, dort auf „Tickets“ tippen.</p><button class="btn" id="lp" type="button">Einladungslink einfügen</button><label for="li" style="margin-top:12px">oder hier hineinkopieren</label><input id="li" type="password" autocomplete="off"><p class="err" id="le" role="alert"></p></div><form class="card" id="z"><h2>Ohne Link</h2><p class="note">Am einfachsten: die Einkaufsliste in diesem Browser anmelden und Tickets neu öffnen. Dann geht es von selbst.</p><p class="note">Sonst hier den GitHub-Schlüssel einfügen. Er beginnt mit „github_pat_“ und braucht Zugriff auf „${esc(c.repo)}“ (Contents: Read and write). Der Familienschlüssel ist ein anderer.</p>
       <label for="zt">GitHub-Schlüssel</label><input id="zt" type="password" autocomplete="new-password" placeholder="github_pat_…"><p class="err" role="alert">${esc(fehler)}</p><div class="knoepfe" style="margin-top:14px"><button class="btn">Weiter</button></div></form></div>`;
+    const link=async s=>{const v=einLink(s);if(!v){$('#le').textContent=s?'Das ist kein Link aus Family Apps.':'';return}try{await nimmLink(v)}catch(x){$('#le').textContent=x.message}};
+    $('#li').oninput=()=>link($('#li').value);
+    $('#lp').onclick=async()=>{let s;try{s=await navigator.clipboard.readText()}catch{$('#le').textContent='Kein Zugriff auf die Zwischenablage. Bitte den Link in das Feld kopieren.';return}if(s) link(s);else $('#le').textContent='Die Zwischenablage ist leer.'};
     $('#z').onsubmit=e=>{e.preventDefault();const t=$('#zt').value.replace(/[\s"'„“]/g,'');if(!t)return;
       // verwechselt: Der Familienschlüssel darf nie als GitHub-Schlüssel verschickt werden
       if(ausText(t)){neuerRoh=ausText(t);put('neuerRoh',neuerRoh).catch(()=>{});fehler='Das ist der Familienschlüssel. Er ist gemerkt, jetzt fehlt noch der GitHub-Schlüssel.';return zeichne()}
@@ -747,6 +760,7 @@ async function holeGeteilt(){
 function teilen(){if(phase!=='offen'||!geteilt.length)return;const f=geteilt;geteilt=[];entwurf=null;stapel=[];zeichne();dazu(f)}
 
 addEventListener('hashchange',()=>{
+  if(location.hash.startsWith('#ein=')){const v=einLink(location.hash);ersetze(location.pathname,0);if(v) nimmLink(v).catch(x=>toast(x.message));return}
   if(location.hash.startsWith('#fs=')){neuerRoh=ausText(location.hash);ersetze(location.pathname,0);if(phase!=='offen') start();else abgleich();return}
   vollZu();if(!location.hash.startsWith('#t-'))wach(false);zeichne()});
 // jeder Verlaufseintrag merkt sich seine Tiefe, damit „Zurück“ nie aus der App führt
@@ -756,6 +770,7 @@ addEventListener('online',()=>{if(phase==='offen')abgleich()});
 (async()=>{
   // Familienschlüssel aus dem QR-Code: übernehmen und sofort aus Adresse und Verlauf entfernen
   if(location.hash.startsWith('#fs=')){neuerRoh=ausText(location.hash);ersetze(location.pathname,0)}
+  if(location.hash.startsWith('#ein=')){const v=einLink(location.hash);ersetze(location.pathname,0);if(v) try{return await nimmLink(v)}catch(x){toast(x.message)}}
   if(location.search){await holeGeteilt();ersetze(location.pathname,0)}
   else if(location.hash==='#form') ersetze(location.pathname);
   try{await start()}catch(e){$('#main').innerHTML='<div class="leer">Der Speicher dieses Browsers ist gesperrt, etwa im privaten Modus. Die App braucht ihn.</div>'}
