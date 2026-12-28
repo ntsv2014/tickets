@@ -1,6 +1,6 @@
-:root{color-scheme:light dark;--bg:#f8f2f3;--card:#fff;--fg:#21172a;--mute:#6c5a5e;--line:#e9dddf;--hdr:#681223;--tab:#681223;--acc:#981630;--on:#fff;--soft:#f2e3e6;--err:#b42318;--karte:#981630;--cf:none;--cb:normal}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#181012;--card:#261c1e;--fg:#efe8f4;--mute:#b49ca1;--line:#412f33;--hdr:#390e17;--acc:#eea0af;--on:#310c14;--soft:#362629;--err:#ff9b8f;--cf:invert(1);--cb:screen}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#181012;--card:#261c1e;--fg:#efe8f4;--mute:#b49ca1;--line:#412f33;--hdr:#390e17;--acc:#eea0af;--on:#310c14;--soft:#362629;--err:#ff9b8f;--cf:invert(1);--cb:screen}
+:root{color-scheme:light dark;--bg:#f8f2f3;--card:#fff;--fg:#21172a;--mute:#6c5a5e;--line:#e9dddf;--hdr:#681223;--tab:#681223;--acc:#981630;--on:#fff;--soft:#f2e3e6;--err:#b42318;--fehlt:#a34a06;--karte:#981630;--cf:none;--cb:normal}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#181012;--card:#261c1e;--fg:#efe8f4;--mute:#b49ca1;--line:#412f33;--hdr:#390e17;--acc:#eea0af;--on:#310c14;--soft:#362629;--err:#ff9b8f;--fehlt:#f5b266;--cf:invert(1);--cb:screen}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#181012;--card:#261c1e;--fg:#efe8f4;--mute:#b49ca1;--line:#412f33;--hdr:#390e17;--acc:#eea0af;--on:#310c14;--soft:#362629;--err:#ff9b8f;--fehlt:#f5b266;--cf:invert(1);--cb:screen}
 :root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -156,3 +156,7 @@ figure{margin:0;padding:0 14px 16px;text-align:center}
 a.zeile{color:inherit;text-decoration:none}#hinten figure,.lage figure{padding-top:14px}#hinten{border-top:1px solid var(--line)}#hinten>.zeile:first-child{border-top:0}
 .lage{border-top:1px solid var(--line)}.lage summary{padding:14px 16px;cursor:pointer;min-height:50px}
 .plan text{font-size:12px;fill:var(--mute)}.plan .da{font-weight:700;fill:var(--fg)}
+.was{border-top:1px solid var(--line);padding-top:12px}.was p{margin:0 0 10px;font-weight:650}
+.was .arten{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.was .arten button{padding:0 2px;font-size:14.5px;min-height:46px}
+.fehltT{color:var(--fehlt);font-size:14px;margin:12px 0 0}
+.feld.fehlt label{color:var(--fehlt)}.feld.fehlt input{border-color:var(--fehlt);box-shadow:inset 0 0 0 1px var(--fehlt)}

@@ -130,14 +130,66 @@ const Felder=(()=>{
 
   // nur im Kopf der Karte gesucht: „Bitte Ausweis mitbringen“ steht auch auf vielen Tickets
   const AUSWEIS=/^[^\p{L}\n]*(?:\p{L}+[ -])?(personalausweis|reisepass|führerschein|gesundheitskarte|(?:mitglieds|bibliotheks|leser|schüler|studenten|studierenden|dienst|kunden|vereins|club|spieler|jugend|presse|schwerbehinderten|sport)(?:ausweis|karte))[^\p{L}\n]*$/imu;
+  const REISE=d=>d.art==='flug'||d.art==='bahn', strecke=d=>[d.start&&d.ziel?d.start+' → '+d.ziel:'',d.start&&d.ziel?d.linie:''].filter(Boolean).join(' · ');
+  // Titel älterer Einträge und aus Wallet-Dateien: „HAM → PMI · LH 1234“
+  const teile=t=>{const m=/^(.{2,60}?)\s*→\s*(.{2,60}?)(?:\s+·\s+(.+))?$/.exec(t||'');return m&&{start:m[1],ziel:m[2],linie:m[3]||''}};
+  const FLUGHAFEN='HAM BER MUC FRA DUS CGN STR HAJ BRE NUE LEJ DRS DTM FMO FKB FMM HHN NRN PAD ERF SCN RLG LBC PMI IBZ MAH BCN MAD AGP ALC VLC SVQ BIO SCQ TFS TFN LPA FUE ACE SPC LIS OPO FAO FNC PDL LHR LGW STN LTN LCY MAN EDI BHX BRS GLA DUB ORK CDG ORY NCE LYS MRS TLS BOD NTE BSL AMS EIN RTM BRU CRL LUX ZRH GVA VIE SZG INN GRZ FCO CIA MXP LIN BGY VCE TSF NAP CTA PMO BRI BLQ PSA FLR OLB CAG TRN VRN ATH SKG HER CHQ RHO KGS CFU ZTH JTR JMK LCA PFO IST SAW AYT ADB DLM BJV ESB CPH BLL AAR ARN GOT BMA OSL BGO TRD SVG TRF HEL KEF RVN WAW KRK GDN WRO PRG BUD OTP SOF VAR BOJ ZAG SPU DBV ZAD PUY LJU BEG TIA RIX VNO TLL HRG RMF CAI SSH AGA RAK CMN TUN DJE MLA DXB AUH DOH TLV JFK EWR LGA BOS IAD ORD MIA MCO ATL DFW LAX SFO SEA LAS YYZ YUL YVR CUN PUJ MEX GRU EZE BOG BKK HKT SIN KUL HKG PEK PVG NRT HND ICN DEL BOM MLE CMB MRU CPT JNB NBO WDH SYD MEL AKL'.split(' ');
+  const FLUGNR=/(?<![A-Z0-9])(LH|EW|4Y|DE|X3|FR|U2|EC|EJU|W6|W4|VY|IB|I2|UX|KL|AF|BA|LX|WK|OS|SN|AZ|TP|SK|AY|TK|PC|XQ|VF|EK|QR|EY|UA|AA|DL|AC|SQ|TG|LO|OK|A3|OA|EI|FI|DY|D8|HV|TO|V7|SM|LG|BT|JU|OU|RO|XC|CX|NH|JL|KE|EN|CL|VL)\s?(\d{2,4})(?![\dA-Z])/;
+  const NAME_ORT=/^\p{Lu}[\p{L}.()\/ -]{2,40}$/u, ohneZeit=s=>s.replace(/[\s,]*\b\d{1,2}[:.]\d\d.*$/,'').trim();
+  function flug(z,txt,setze){
+    const l=[...txt.matchAll(/(?<![\p{L}\d])[A-Z]{3}(?![\p{L}\d])/gu)].map(m=>m[0]).filter(c=>FLUGHAFEN.includes(c)), cs=[...new Set(l)];
+    const p=txt.match(/\b([A-Z]{3})\s*(?:[-–—→>✈]+|nach|to)\s*([A-Z]{3})\b/), v=feld(z,'von|from|abflugort|start',NAME_ORT), n=feld(z,'nach?|to|ziel(?:ort)?|destination',NAME_ORT);
+    if(cs.length>1){const q=p&&cs.includes(p[1])&&cs.includes(p[2])?[p[1],p[2]]:cs;setze('start',q[0]);setze('ziel',q[1])}
+    else if(p){setze('start',p[1]);setze('ziel',p[2])} else{setze('start',v);setze('ziel',n)}
+    const f=txt.match(FLUGNR), g=(feld(z,'flug(?:nummer|nr\\.?)?|flight(?: no\\.?| number)?',/^[A-Z0-9]{2}\s?\d{1,4}\b/).match(/^(?=\d?[A-Z])([A-Z0-9]{2})\s?(\d{1,4})/)); setze('linie',f?f[1]+' '+f[2]:g?g[1]+' '+g[2]:'');
+    const C='(?:buchungs|reservierungs|booking|reservation)[ -]?(?:code|nummer|nr\\.?|reference|ref\\.?|number)?|pnr|(?:airline )?record locator|filekey|confirmation(?: code| number)?', W=/(?<![A-Z0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6}(?![A-Z0-9])/;
+    const m=txt.match(new RegExp('(?:'+C+')(?:\\s*\\([^)\\n]*\\))?\\s*[:#.]?[ \\t]*((?-i:[A-Z0-9]{6}))(?![\\p{L}\\d])','iu')); setze('nr',m&&W.test(m[1])?m[1]:(feld(z,C,/^[A-Z0-9]{6}$/)||''));
+    const t=txt.match(/(?<!\d)(\d{3})[- ]?(\d{10})(?!\d)/); setze('tnr',t?t[1]+'-'+t[2]:'');
+  }
+  function bahn(z,txt,setze){
+    const S='(\\p{Lu}[\\p{L}.()\\/ -]{2,30}?)', wert=m=>(/→|➔|>/.test(m[2])?3:/nach/.test(m[2])?2:0)+(/Hbf|Bahnhof|\bBf\b/.test(m[0])?2:0)-(/bahn(?!hof)|preis|ticket|fahrkarte|klasse/i.test(m[1]+' '+m[3])?4:0);
+    const p0=[...txt.matchAll(new RegExp('^(?:.*?:\\s*)?'+S+'\\s*(→|➔|>|–|—| - | nach )\\s*'+S+'\\s*(?:,|\\(|\\d|$)','gmu'))].sort((a,b)=>wert(b)-wert(a))[0], p=p0&&wert(p0)>=0?[0,p0[1],p0[3]]:null, O=/^\p{Lu}[\p{L}.()\/ -]{2,}/u, v=ohneZeit(feld(z,'von|start|ab',O)), n=ohneZeit(feld(z,'nach|ziel|an',O));
+    if(v&&n){setze('start',v);setze('ziel',n)} else if(p){setze('start',p[1].trim());setze('ziel',p[2].trim())}
+    const f=txt.match(/(?<![A-Z])(ICE|IC|EC|ECE|RJX?|NJ|RE|RB|IRE|FLX|ME|MEX|TGV|AKN|HBX|S)\s?(\d{1,5})(?!\d)/); setze('linie',f?f[1]+' '+f[2]:'');
+  }
+  /* Maschinenlesbare Zeilen von Reisepass und Personalausweis (ICAO 9303). Übernommen wird nur, was zur Prüfziffer passt. */
+  const ZIF={O:'0',Q:'0',D:'0',I:'1',L:'1',Z:'2',S:'5',G:'6',B:'8'}, zif=s=>s.replace(/[OQDILZSGB]/g,c=>ZIF[c]);
+  const pruef=s=>[...s].reduce((n,c,i)=>n+(c==='<'?0:/\d/.test(c)?+c:c.charCodeAt(0)-55)*[7,3,1][i%3],0)%10;
+  function mrz(text){
+    const Z=String(text||'').toUpperCase().split('\n').map(s=>s.replace(/[«≪]/g,'<<').replace(/\s/g,'')), o={}, D='[0-9OQDILZSGB]';
+    const passt=(s,c)=>pruef(s)===+zif(c), nr=(s,c)=>[s,s.replace(/O/g,'0'),s.replace(/[OQDIS]/g,x=>ZIF[x])].find(x=>passt(x,c))?.replace(/</g,''), bis=(s,c)=>{s=zif(s);return passt(s,c)?iso(2000+ +s.slice(0,2),+s.slice(2,4),+s.slice(4)):''};
+    for(const s of Z){
+      let m=s.match(new RegExp('^.{0,3}?([A-Z0-9<]{9})('+D+')([A-Z<]{3}|D[<CKE]{2})('+D+'{6})('+D+')[MFX<]('+D+'{6})('+D+')')); // Reisepass, zweite Zeile
+      if(m&&passt(zif(m[4]),m[5])){o.nr=nr(m[1],m[2])||o.nr;o.datum=bis(m[6],m[7])||o.datum;o.titel='Reisepass';continue}
+      m=s.match(new RegExp('^[^IAC]{0,2}(?:I[D<P]|[AC][A-Z<])([A-Z<]{3})([A-Z0-9<]{9})('+D+')(?=[A-Z0-9<]*<<)')); // Ausweiskarte, erste Zeile
+      if(m){const n=nr(m[2],m[3]);if(n){o.nr=n;o.titel??='Personalausweis'}continue}
+      m=s.match(new RegExp('('+D+'{6})('+D+')[MFX<]('+D+'{6})('+D+')')); // Ausweiskarte, zweite Zeile
+      if(m&&passt(zif(m[1]),m[2])) o.datum=bis(m[3],m[4])||o.datum;
+    }
+    return o;
+  }
+  // Nummer auf Mitgliedskarten: beschriftet, sonst der Inhalt des Strichcodes, sonst die einzige lange Zahl
+  function kartennummer(z,txt,d){
+    const L='(?:(?:ausweis|mitglieds?|karten|kunden|leser|versicherten|kenn|personal|matrikel|schüler|member(?:ship)?|card|dokumenten?|document|pass|führerschein)[ -]?)?(?:nummer|nr\\.?|no\\.?|number|id)|mitglied', W=/^(?=(?:.*\d){3})[A-Z0-9][A-Z0-9 .\/-]{2,24}$/;
+    const m=txt.match(new RegExp('(?<!\\p{L})(?:'+L+')\\s*[:#.]?[ \\t]*((?-i:[A-Z0-9][A-Z0-9 ./-]{2,24}[A-Z0-9]))(?![\\p{L}\\d])','iu')); if(m&&W.test(m[1])&&!daten(m[1]).length) return m[1].trim();
+    const f=feld(z,L,W); if(f&&!daten(f).length) return f;
+    const c=d.codes?.find(c=>/^(?=.*\d{3})[A-Z0-9-]{4,20}$/i.test(c.t||'')); if(c) return c.t;
+    const alle=[...new Set([...txt.matchAll(/(?<![\d.,:/+-])(?:\d{6,16}|(?=[A-Z0-9]*\d{2})(?=[A-Z0-9]*[A-Z])[CFGHJKLMNPRTVWXYZ0-9]{9})(?![\d.,:/-]|\p{L})/gu)].filter(x=>!/tel|fax|mobil|notruf/i.test(txt.slice(Math.max(0,x.index-14),x.index))).map(x=>x[0]))]; return alle.length===1?alle[0]:'';
+  }
+  function gueltig(txt){ // „gültig bis 12/27“: letzter Tag des Monats
+    const m=txt.match(/(?:gültig(?: bis)?|valid(?: thru| until| to)?|expir\p{L}*|ablauf\p{L}*)\D{0,16}(?<![\d.])(0?[1-9]|1[0-2])\s?[/.]\s?(20\d\d|\d\d)(?![\d./])/iu); if(!m) return '';
+    const j=+m[2]<100?2000+ +m[2]:+m[2]; return new Date(Date.UTC(j,+m[1],0)).toISOString().slice(0,10);
+  }
   function fuelle(seiten,d){
-    seiten=seiten.map(vor); const z=seiten.flat(), txt=z.map(a=>a.s).join('\n'), l=txt.toLowerCase();
+    seiten=seiten.map(x=>Object.assign(vor(x),{mrz0:x.mrz})); const z=seiten.flat(), txt=z.map(a=>a.s).join('\n'), l=txt.toLowerCase();
     const setze=(k,v)=>{if(v&&!d[k])d[k]=v};
     if(!d.art) d.art=/boarding ?pass|bordkarte|flugnummer|flight|abflug|\bgate\b/.test(l)?'flug':/fahrkarte|deutsche bahn|\bice ?\d|\bhbf\b|zugbindung|flixtrain|sparpreis/.test(l)?'bahn':AUSWEIS.test(z.slice(0,6).map(a=>a.s).join('\n'))?'ausweis':'event';
     const ds=daten(txt), g=d.art==='ausweis';
     if(g){
+      const M=mrz(seiten.map(x=>x.mrz0||'').join('\n')+'\n'+txt); setze('nr',M.nr); setze('datum',M.datum); setze('titel',M.titel);
       setze('titel',(txt.match(AUSWEIS)||[])[0]?.replace(/[^\p{L} -]+/gu,'').trim().toLowerCase().replace(/(^|[ -])\p{L}/gu,x=>x.toUpperCase()));
-      setze('datum',ds.filter(x=>x.d>=heute()).find(x=>/gültig|bis|valid|expir|ablauf/i.test(x.vor))?.d||daten(feld(z,'gültig(?: bis)?|valid(?: until)?|ablaufdatum|date of expiry',/\d{4}/))[0]?.d);
+      setze('datum',ds.filter(x=>x.d>=heute()).find(x=>/gültig|bis|valid|expir|ablauf/i.test(x.vor))?.d||daten(feld(z,'gültig(?: bis)?|valid(?: until)?|ablaufdatum|date of expiry',/\d{4}/))[0]?.d||gueltig(txt));
+      if(!M.titel) setze('nr',kartennummer(z,txt,d)); // passt die Prüfziffer nicht, bleibt die Nummer lieber leer
     }else{
       const k=ds.filter(x=>x.d>=heute()&&!NEBEN.test(x.zeile)), TAG=/\b(?:Mo|Di|Mi|Do|Fr|Sa|So)(?:\.|,|\s|\p{Ll}*tag|ttwoch|nnabend)/u, t=k.find(x=>x.z&&TAG.test(x.vor))||k.find(x=>x.z)||k.find(x=>x.j&&TAG.test(x.vor))||k.find(x=>x.j)||k[0]||ds.find(x=>x.z&&!NEBEN.test(x.zeile));
       setze('datum',t?.d);
@@ -151,16 +203,9 @@ const Felder=(()=>{
       const ein=txt.match(/(?<!(?:beim|zum|am|vor|dem|den)\s)(?:einlass|einlaß|doors)\D{0,14}(\d{1,2}[:.]\d\d)(?![.:]?\d)/i); // „beim Einlass vorlegen. 12.12.2026“ ist keine Einlasszeit
       if(ein&&!d.notiz&&zeitIn(ein[1])&&(!d.zeit||zeitIn(ein[1])<d.zeit)) d.notiz='Einlass '+ein[1].replace('.',':')+' Uhr';
     }
-    if(!d.titel&&d.art==='flug'){
-      const p=txt.match(/\b([A-Z]{3})\s*(?:[-–—→>✈]+|nach|to)\s*([A-Z]{3})\b/), von=feld(z,'von|from',/^\p{Lu}/u), nach=feld(z,'nach?|to',/^\p{Lu}/u);
-      const f=(feld(z,'flug(?:nummer|nr\\.?)?|flight(?: no\\.?)?',/^[A-Z0-9]{2}\s?\d{1,4}\b/).match(/^[A-Z0-9]{2}\s?\d{1,4}/)||[])[0];
-      d.titel=[p?p[1]+' → '+p[2]:von&&nach?von+' → '+nach:'',f?.replace(/^(..)\s?/,'$1 ')].filter(Boolean).join(' · ');
-    }
-    if(!d.titel&&d.art==='bahn'){
-      const p=txt.match(/^(?:.*?:\s*)?(\p{Lu}[\p{L}.()\/ -]{2,30}?)\s*(?:→|➔|>|–|—| - | nach )\s*(\p{Lu}[\p{L}.()\/ ]{2,30}?)\s*(?:,|\(|\d|$)/mu), von=feld(z,'von',/^\p{Lu}/u), nach=feld(z,'nach',/^\p{Lu}/u);
-      d.titel=von&&nach?von+' → '+nach:p?p[1].trim()+' → '+p[2].trim():'';
-    }
-    if(!d.titel) d.titel=titel(seiten.find(s=>s.length)||[]);
+    if(d.art==='flug') flug(z,txt,setze); if(d.art==='bahn') bahn(z,txt,setze);
+    if(REISE(d)) d.titel||=strecke(d); // aus einer Überschrift wie „Lufthansa“ wird keine Strecke
+    else if(!d.titel) d.titel=titel(seiten.find(s=>s.length)||[]);
     if(!g){
       if(d.art==='flug') setze('ort',(feld(z,'gate',/^[A-Z]?\d{1,3}[A-Z]?$/)||'').replace(/^/,'Gate ').replace(/^Gate $/,''));
       else if(d.art!=='bahn') setze('ort',ort(z,d.titel));
@@ -171,5 +216,5 @@ const Felder=(()=>{
   }
   // Einträge aus der ersten Fassung hatten nur ein Feld „Platz“
   const alt=t=>{if(t.art!=='event'||t.reihe!=null||!/Reihe|Block|,/.test(t.platz||''))return t;const o=sitz(t.platz.split(/,\s*/).map((s,i)=>({s,x:0,y:i*99,h:9})));return o.platz||o.reihe||o.bereich?{...t,bereich:o.bereich||'',reihe:o.reihe||'',platz:o.platz||(t.platz.split(/,\s*/).find(x=>/^\d{1,4}$/.test(x))||'')}:t};
-  return {fuelle,sitz,sitzText,alt};
+  return {fuelle,sitz,sitzText,alt,teile,strecke,mrz};
 })();

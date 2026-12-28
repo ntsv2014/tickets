@@ -362,9 +362,9 @@ function einzelheiten(t,k,K=[]){
   const wer=k&&t.codes[k.i[0]].wer, zeile=(id,i,n)=>`<button class="zeile" id="${id}">${ico(i)}<span>${esc(n)}</span></button>`;
   const S=sitzVon(t,k,K), P=ev?Plan.teile({ort:t.ort},S):{vorn:'',bild:'',wege:''};
   // sichtbar bleiben Ort, Bereich, Reihe und Platz der gezeigten Karte (Ingos Vorgabe), alles andere steht hinter ⓘ
-  const vorn=g?f('Inhaber',(t.mit||[]).join(', '),'ganz')+f('Ausweisnummer',t.nr,'ganz'):f(ev?'Ort':'Ort / Gate',t.ort,'ganz')+
+  const vorn=g?f('Inhaber',(t.mit||[]).join(', '),'ganz')+f(feldName('ausweis','nr'),t.nr,'ganz'):f(ev?'Ort':'Ort / Gate',t.ort,'ganz')+
     (ev?S.bereich||S.reihe||S.platz?`<div class="drei ganz">${f('Bereich',S.bereich)+f('Reihe',S.reihe)+f('Platz',S.platz)}</div>`:'':f('Platz',S.platz,'ganz'));
-  const hinten=(g?'':f('Wer kommt mit',(t.mit||[]).join(', '),'ganz'))+(gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):'')+f('Notiz',t.notiz,'ganz txt')+(g?'':f('Buchungsnummer',t.nr,'ganz'));
+  const hinten=(g?'':f('Wer kommt mit',(t.mit||[]).join(', '),'ganz'))+(gt(t)?f('Sichtbar für',sieht(t).join(', '),'ganz')+f('Angelegt von',von(t)===ICH?'':von(t),'ganz'):'')+f('Notiz',t.notiz,'ganz txt')+(g?'':f(feldName(t.art,'nr'),t.nr,'ganz')+f('Ticketnummer',t.tnr,'ganz'));
   $('#unten').innerHTML=`<div class="vorn"><div class="felder">${vorn}</div>${P.vorn}<button class="mehr" id="mehr" aria-label="Weitere Angaben" aria-expanded="${mehr}" aria-controls="hinten">${ico(I.info,26)}</button></div>
     <div id="hinten" ${mehr?'':'hidden'}>${P.bild}${P.wege}${hinten?`<div class="felder">${hinten}</div>`:''}
     ${k&&!g?zeile('gib',I.qr,wer&&wer!==ich()?'Ticket an '+wer+' weitergeben':'Dieses Ticket weitergeben'):''}${t.datum&&!g?zeile('kal',I.kal,'In den Kalender'):''}
@@ -440,11 +440,29 @@ async function weiter(f){
 }
 
 /* ---------- Hinzufügen und Bearbeiten ---------- */
-const leer=()=>({neu:true,id:Krypto.id(),art:'',titel:'',datum:'',zeit:'',ort:'',bereich:'',reihe:'',platz:'',nr:'',notiz:'',von:ICH,mit:FAMILIE.includes(ich())?[ich()]:[],codes:[],dateien:[],anh:[],raus:[]});
+const leer=()=>({neu:true,id:Krypto.id(),art:'',titel:'',datum:'',zeit:'',ort:'',bereich:'',reihe:'',platz:'',nr:'',notiz:'',start:'',ziel:'',linie:'',tnr:'',von:ICH,mit:FAMILIE.includes(ich())?[ich()]:[],codes:[],dateien:[],anh:[],raus:[]});
 /* Erst alle Scans, Fotos und Dateien sammeln; das Formular öffnet sich nach dem letzten */
 let stapel=[], bilder=[], liest=false, neueFassung=false;
 /* Was hinzugefügt, aber noch nicht gespeichert ist, liegt verschlüsselt auf dem Gerät. Startet die App dazwischen neu
    (Android räumt Speicher frei, neue Fassung), sind die Fotos beim nächsten Öffnen wieder da. */
+/* Je Art die Felder, die auf der Karte stehen sollten. Fehlen sie nach dem Lesen, werden sie markiert; gespeichert werden kann trotzdem. */
+const PFLICHT={event:['titel','datum','zeit','ort','platz'],flug:['start','ziel','datum','zeit','linie','nr','tnr'],bahn:['start','ziel','datum','zeit','nr'],ausweis:['titel','nr','datum'],sonst:['titel']};
+const NAMEN={event:{titel:'Titel',datum:'Datum',zeit:'Beginn',ort:'Ort',platz:'Platz',nr:'Buchungsnummer'},flug:{datum:'Datum',zeit:'Abflug',nr:'Reservierungscode',linie:'Flugnummer'},bahn:{datum:'Datum',zeit:'Abfahrt',nr:'Auftragsnummer',linie:'Zug'},ausweis:{titel:'Bezeichnung',nr:'Ausweis- oder Mitgliedsnummer',datum:'Gültig bis'}};
+const feldName=(art,k)=>NAMEN[art]?.[k]||{titel:'Titel',datum:'Datum',zeit:'Uhrzeit',ort:'Ort / Gate',platz:'Platz',nr:'Buchungsnummer',tnr:'Ticketnummer',start:'Start',ziel:'Ziel'}[k];
+const reise=t=>t.art==='flug'||t.art==='bahn';
+// Strecke älterer Einträge und aus Wallet-Dateien steht nur im Titel
+function zerlege(e){const m=reise(e)&&!e.start&&!e.ziel&&Felder.teile(e.titel);if(m){e.start=m.start;e.ziel=m.ziel;e.linie||=m.linie}}
+// Art im Formular geändert: was aus dem Text kam und nicht von Hand geändert wurde, für die neue Art noch einmal suchen
+function neuArt(e,art){
+  e.art=art; if(!e.z?.length) return; const vor=e.auto||{};
+  for(const k in vor) if(e[k]===vor[k]) e[k]='';
+  const leer={...e}; Felder.fuelle(e.z,e); e.auto={}; for(const k in {...vor,start:1,ziel:1,linie:1,tnr:1,nr:1,titel:1,datum:1,zeit:1,ort:1,bereich:1,reihe:1,platz:1,notiz:1}) if(e[k]&&!leer[k]) e.auto[k]=e[k];
+  inhaber(e);
+}
+// Steht ein Name aus der Familie auf dem Ausweis, gehört er dieser Person
+function inhaber(e){
+  if(e.art!=='ausweis'||!e.neu||!e.z?.length||!eltern()) return; const t=e.z.map(s=>s.map(a=>a.s).join(' ')+' '+(s.mrz||'')).join(' '), da=FAMILIE.filter(p=>new RegExp('(?<!\\p{L})'+p+'(?!\\p{L})','iu').test(t)); if(da.length===1&&(e.mit||[]).join()===ich()) e.mit=da;
+}
 let gemerkt=[], merkKette=Promise.resolve();
 function merke(files){
   if(!files.length&&!gemerkt.length) return; gemerkt=files;
@@ -456,7 +474,7 @@ function merke(files){
 }
 async function holeGemerkt(){
   if(geteilt.length||stapel.length||entwurf||liest||gemerkt.length) return; const l=await get('stapel').catch(()=>null); if(!l?.length) return;
-  try{const fs=[];for(const zu of l) fs.push(Object.assign(new File([await Krypto.auf(key,'stapel',zu.b)],zu.name,{type:zu.typ}),{foto:zu.foto,zu}));if(stapel.length||entwurf||liest||location.hash||$('#dlg').open) return;stapel=fs;gemerkt=[...fs];sammeln('','Noch nicht gespeichert. „Fertig“ liest sie erneut ein.')}catch{await del('stapel')}
+  try{const fs=[];for(const zu of l) fs.push(Object.assign(new File([await Krypto.auf(key,'stapel',zu.b)],zu.name,{type:zu.typ}),{foto:zu.foto,zu}));if(stapel.length||entwurf||liest||location.hash||$('#dlg').open) return;stapel=fs;gemerkt=[...fs];sammeln('','Noch nicht gespeichert. Die Art antippen, dann werden sie erneut gelesen.')}catch{await del('stapel')}
 }
 // neue Fassung zeigen, aber nie, während gelesen, eingegeben, abgeglichen oder ein Ticket gezeigt wird
 const neuLaden=()=>{if(neueFassung&&!liest&&!laeuft&&!entwurf&&!location.hash&&!$('#dlg').open&&phase==='offen')location.reload()};
@@ -466,11 +484,12 @@ function sammeln(err='',hinweis=''){
   const vorschau=f=>{if(!f.type.startsWith('image/'))return ico(I.datei);const u=URL.createObjectURL(f);bilder.push(u);return `<img src="${u}" alt="">`};
   d.innerHTML=`<h3>${n?n+(n===1?' Datei':' Dateien'):'Hinzufügen'}</h3>${n?`<div class="stapel">${stapel.map((f,i)=>`<div class="fc"><div class="mini">${vorschau(f)}</div><span>${esc(f.foto?'Foto '+f.foto:f.name)}</span><button class="ib" style="background:none;color:var(--mute)" data-sx="${i}" aria-label="Entfernen">${ico(I.weg,22)}</button></div>`).join('')}</div>`:''}
     ${hinweis?`<p class="note" style="margin:12px 0">${hinweis}</p>`:''}${err?`<p class="err" role="alert">${esc(err)}</p>`:''}<button class="wahl" id="w2">${ico(I.kamera)}<span>${n?'Weiteres Foto':'Foto aufnehmen'}</span></button><button class="wahl" id="w1">${ico(I.datei)}<span>${n?'Weitere Dateien':'PDF, Bild oder Wallet-Datei'}</span></button>${n?'':`<button class="wahl" id="w3">${ico(I.stift)}<span>Von Hand eingeben</span></button>`}
-    <div class="knoepfe"><button class="btn sec" id="w0">Abbrechen</button>${n?'<button class="btn" id="wOk">Fertig</button>':''}</div>`;
-  d.onclose=()=>{bilder.forEach(URL.revokeObjectURL);bilder=[]}; if(!d.open){d.showModal();$('#wOk')?.focus({focusVisible:false})}
+    ${n?`<div class="was"><p id="wasT">Was ist das? Ein Tipp startet das Lesen.</p><div class="arten" role="group" aria-labelledby="wasT">${Object.entries(ART).map(([k,v])=>`<button type="button" class="${k}" data-art="${k}">${v}</button>`).join('')}<button type="button" id="wOk">Automatisch</button></div></div>`:''}
+    <div class="knoepfe"><button class="btn sec" id="w0">Abbrechen</button></div>`;
+  d.onclose=()=>{bilder.forEach(URL.revokeObjectURL);bilder=[]}; if(!d.open){d.showModal();$('.was button')?.focus({focusVisible:false})}
   $('#w0').onclick=()=>{stapel=[];if(!liest)merke([]);d.close()}; $('#w1').onclick=()=>$('#pick').click(); $('#w2').onclick=()=>$('#cam').click();
   d.querySelectorAll('[data-sx]').forEach(b=>b.onclick=()=>{stapel.splice(+b.dataset.sx,1);merke([...stapel]);sammeln()});
-  if(n) $('#wOk').onclick=()=>{const f=stapel;stapel=[];d.close();hinein(f)};
+  if(n) d.querySelectorAll('.was button').forEach(b=>b.onclick=()=>{const f=stapel;stapel=[];d.close();hinein(f,b.dataset.art)});
   else $('#w3').onclick=()=>{d.close();entwurf={...leer(),art:filter==='ausweis'?'ausweis':'event'};location.hash='form'};
 }
 function dazu(files,foto){
@@ -479,23 +498,23 @@ function dazu(files,foto){
   for(const f of files){if(foto)f.foto=Math.max(0,...stapel.map(x=>x.foto||0))+1;stapel.push(f)}
   merke([...stapel]); sammeln();
 }
-async function hinein(files){
+async function hinein(files,art){
   if(!files.length) return;
   // im offenen Formular ergänzen, sonst neuer Eintrag
-  const d=entwurf||leer(), form=location.hash==='#form'&&entwurf; if(form) uebernimm(); else if(filter==='ausweis') d.art='ausweis'; // in der Rubrik Ausweise hinzugefügt
+  const d=entwurf||leer(), form=location.hash==='#form'&&entwurf; if(form) uebernimm(); else if(art) d.art=art; else if(filter==='ausweis') d.art='ausweis'; // in der Rubrik Ausweise hinzugefügt
   toast('Lese '+(files.length>1?files.length+' Dateien':'Datei')+' …'); clearTimeout(tt); liest=true;
   try{
     const vor=d.codes.length, a=await Import.dateien(files,d,s=>{toast(s);clearTimeout(tt)});
     d.anh.push(...a.map(x=>({...x,id:Krypto.id()})));
     const n=d.codes.length-vor; toast(a.ohneText?'Text nicht lesbar, bitte von Hand ergänzen':n?(n===1?'Ein Code erkannt':n+' Codes erkannt')+', Angaben bitte prüfen':'Kein Code erkannt, Angaben bitte prüfen');
-    entwurf=d; verteile(d); if(location.hash==='#form') zeichne(); else location.hash='form';
+    d.gelesen=true; zerlege(d); inhaber(d); entwurf=d; verteile(d); if(location.hash==='#form') zeichne(); else location.hash='form';
   }catch(e){if(form)toast(e.message);else{$('#toast').hidden=true;stapel=files;sammeln(e.message)}} // Scans nicht verlieren
   liest=false;
 }
 for(const id of ['pick','cam']) $('#'+id).onchange=e=>{const f=[...e.target.files];e.target.value='';dazu(f,id==='cam')};
 function uebernimm(){
   const e=entwurf, v=id=>$('#'+id)?.value.trim()??'';
-  for(const k of ['titel','datum','zeit','ort','bereich','reihe','platz','nr','notiz']) if($('#'+k)) e[k]=v(k);
+  for(const k of ['titel','datum','zeit','ort','bereich','reihe','platz','nr','tnr','start','ziel','linie','notiz']) if($('#'+k)) e[k]=v(k);
   document.querySelectorAll('[data-l]').forEach(x=>x.dataset.l.split(',').forEach(i=>e.codes[i].l=x.value.trim()));
   document.querySelectorAll('[data-w]').forEach(x=>x.dataset.w.split(',').forEach(i=>e.codes[i].wer=x.value));
   if($('#kalJa')) e.kal=$('#kalJa').checked;
@@ -523,17 +542,19 @@ function sichtHtml(e){
     ${T?`<p class="note" id="siNote" style="margin:8px 0 0">${wer.length?'Sichtbar für '+esc([ICH,...wer].join(', '))+'.':'Noch niemand aus der Familie ausgewählt, bis dahin nur für '+ICH+' sichtbar.'}</p>`:''}`;
 }
 function formular(){
-  const e=entwurf, g=e.art==='ausweis', inp=(id,l,x='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(e[id])}" autocomplete="off" ${x}></div>`;
+  zerlege(entwurf); const e=entwurf, g=e.art==='ausweis', rs=reise(e), F=(id,x)=>inp(id,feldName(e.art,id),x), inp=(id,l,x='')=>`<div class="feld"><label for="${id}">${l}</label><input id="${id}" value="${esc(e[id]??'')}" autocomplete="off" ${x}></div>`;
   $('#main').innerHTML=`<div class="eng"><form class="card ${e.art}" id="f"${kStil(e)} novalidate>
     <div class="arten" role="group" aria-label="Art">${Object.entries(ART).map(([k,n])=>`<button type="button" data-a="${k}" class="${k} ${k===e.art?'on':''}" aria-pressed="${k===e.art}">${n}</button>`).join('')}</div>
-    ${inp('titel',g?'Bezeichnung':'Titel')}
-    ${g?inp('nr','Ausweisnummer')+inp('datum','Gültig bis','type="date"'):`<div class="zwei">${inp('datum','Datum','type="date"')}${inp('zeit','Uhrzeit','type="time"')}</div>`}
+    <p class="fehltT" id="fehlt" hidden></p>
+    ${rs&&e.titel&&!e.start&&!e.ziel?F('titel'):''}${rs?`<div class="zwei">${F('start')}${F('ziel')}</div>${F('linie')}`:F('titel')}
+    ${g?F('nr')+F('datum','type="date"'):`<div class="zwei">${F('datum','type="date"')}${F('zeit','type="time"')}</div>`}
+    ${rs?F('nr')+(e.art==='flug'?F('tnr'):''):''}
     ${g?'':inp('ort',e.art==='event'?'Ort':'Ort / Gate')}
     ${g?'':e.art==='event'?`<div class="drei">${inp('bereich','Bereich')}${inp('reihe','Reihe')}${inp('platz','Platz')}</div>`:inp('platz','Platz')}
     ${e.art==='event'?`<label id="lKat">Kategorie</label><div class="kat" role="group" aria-labelledby="lKat">${Object.entries(Farbe.KAT).map(([k,n])=>`<button type="button" data-k="${k}">${katBild(e,k==='allg'?'':k)}<span>${n}</span></button>`).join('')}</div>`:''}
     <button type="button" class="farbknopf" id="tFarbe"><span class="punkt"></span><span>Farbe</span><span class="note">${e.farbe?'eigene':Farbe.hsv(e)?'HSV-Blau':'wie die App'}</span></button>
     <label for="notiz">Notiz</label><textarea id="notiz" rows="3">${esc(e.notiz)}</textarea>
-    ${g?'':inp('nr','Buchungsnummer')}
+    ${g||rs?'':inp('nr','Buchungsnummer')}
     ${eltern()?mitHtml(e)+sichtHtml(e):''}
     <label>${g?'Codes':'Tickets'}</label>${gruppen(e.codes).map((G,x)=>`<div class="karte">${G.map((i,j)=>{const c=e.codes[i];return `<div class="fc"><div class="bild"><img data-c="${i}" alt=""></div>${j?`<span class="note" style="flex:1;margin:0">Barcode dazu</span>`:`<div style="flex:1"><input data-l="${G}" value="${esc(c.l)}" placeholder="${g?'Bezeichnung':'Platz'}" aria-label="Platz oder Bezeichnung für Ticket ${x+1}" autocomplete="off">${!g&&e.mit?.length?`<select data-w="${G}" aria-label="Person für Ticket ${x+1}"><option value="">Für wen?</option>${e.mit.map(p=>`<option ${p===c.wer?'selected':''}>${esc(p)}</option>`).join('')}</select>`:''}</div>`}<button type="button" class="ib" style="background:none;color:var(--mute)" data-cx="${i}" aria-label="Code entfernen">${ico(I.weg,22)}</button></div>`}).join('')}</div>`).join('')}
     <button type="button" class="btn sec" id="cneu" style="width:100%">Code eintippen</button>
@@ -544,13 +565,20 @@ function formular(){
     <div class="knoepfe" style="margin-top:14px">${e.neu?'':'<button type="button" class="btn rot" id="loe">Löschen</button>'}<button class="btn" type="submit">Speichern</button></div></form></div>`;
   male($('#f'),e.codes);
   const neuZ=()=>{uebernimm();const y=scrollY;formular();scrollTo(0,y)};
-  document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{uebernimm();e.art=b.dataset.a;const y=scrollY;formular();scrollTo(0,y)});
+  document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{uebernimm();neuArt(e,b.dataset.a);const y=scrollY;formular();scrollTo(0,y)});
   document.querySelectorAll('[data-cx]').forEach(b=>b.onclick=()=>{uebernimm();e.codes.splice(+b.dataset.cx,1);verteile(e);formular()});
   document.querySelectorAll('[data-dx]').forEach(b=>b.onclick=()=>{uebernimm();const k=b.dataset.dx,i=+k.slice(1);if(k[0]==='a')e.anh.splice(i,1);else e.raus.push(...e.dateien.splice(i,1).map(x=>x.id));formular()});
   const mitNeu=f=>{uebernimm();f(e.mit=[...(e.mit||[])]);verteile(e);const y=scrollY;formular();scrollTo(0,y)};
   document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>mitNeu(m=>{const p=b.dataset.p,i=m.indexOf(p);if(i<0)m.push(p);else m.splice(i,1)}));
   document.querySelectorAll('[data-si]').forEach(b=>b.onclick=()=>{e.sicht=b.dataset.si;neuZ()});
   if($('#gast')){const los=()=>{const p=$('#gast').value.split(',').map(x=>x.replace(/\s+/g,' ').trim().slice(0,40)).filter(Boolean);if(!p.length)return;mitNeu(m=>{for(const x of p)if(!m.includes(x))m.push(x)});$('#gast').focus({preventScroll:true})};$('#gastOk').onclick=los;$('#gast').onkeydown=x=>{if(x.key==='Enter'){x.preventDefault();los()}}}
+  // nach dem Lesen zeigen, was noch fehlt; verschwindet beim Ausfüllen
+  const fehltZ=()=>{
+    if(!e.gelesen) return; const l=PFLICHT[e.art].filter(k=>$('#'+k)&&!$('#'+k).value.trim()&&!(k==='platz'&&e.codes.some(c=>c.l)));
+    document.querySelectorAll('#f .feld').forEach(d=>d.classList.toggle('fehlt',l.includes(d.querySelector('input').id)));
+    const p=$('#fehlt'); p.hidden=!l.length; p.textContent='Nicht gefunden: '+l.map(k=>feldName(e.art,k)).join(', ')+'. Bitte ergänzen, falls es auf der Karte steht.';
+  };
+  fehltZ(); $('#f').addEventListener('input',fehltZ);
   // die Kategorie folgt Titel und Ort, bis eine andere angetippt wird
   const katZ=()=>{const j=Farbe.kat({art:e.art,kat:e.kat,titel:$('#titel').value,ort:$('#ort')?.value})||'allg';document.querySelectorAll('.kat [data-k]').forEach(b=>{b.classList.toggle('on',b.dataset.k===j);b.setAttribute('aria-pressed',b.dataset.k===j)})};
   if(e.art==='event'){katZ();$('#titel').addEventListener('input',katZ);$('#ort').addEventListener('input',katZ);
@@ -587,6 +615,8 @@ async function speichern(){
   // ein eingetippter, noch nicht bestätigter Name zählt mit
   if($('#gast')?.value.trim()) $('#gastOk').click();
   uebernimm(); const e=entwurf, err=s=>$('#fErr').textContent=s;
+  if(reise(e)&&(e.start||e.ziel)){if(!e.start||!e.ziel){err('Bitte Start und Ziel eingeben.');$(e.start?'#ziel':'#start').focus();return} e.titel=Felder.strecke(e)} // die Liste zeigt die Strecke als Titel
+  if(!e.titel&&reise(e)){err('Bitte Start und Ziel eingeben.');$('#start').focus();return}
   if(!e.titel) {err('Bitte einen Titel eingeben.');$('#titel').focus();return}
   if(e.art==='ausweis'){e.zeit=e.ort=e.bereich=e.reihe=e.platz='';for(const c of e.codes)delete c.wer}
   else if(e.art!=='event'){e.platz=[e.bereich,e.reihe&&'Reihe '+e.reihe,e.platz].filter(Boolean).join(', ');e.bereich=e.reihe=''}
@@ -595,7 +625,7 @@ async function speichern(){
     e.von=von(e); if(!sieht(e).some(n=>n!==e.von)) e.sicht='';
     for(const a of [...e.anh]){await put('f:'+a.id,await Krypto.zu(key,'dateien/'+a.id+'.enc',a.bytes));up.push(a.id);e.dateien.push({id:a.id,name:a.name,typ:a.typ,gr:a.bytes.length});e.anh=e.anh.filter(x=>x!==a)}
     for(const id of e.raus){weg.push(id);up=up.filter(x=>x!==id);await del('f:'+id)}
-    const {neu:n,anh,raus,kal,...t}=e;
+    const {neu:n,anh,raus,kal,z,auto,gelesen,...t}=e; for(const k of ['start','ziel','linie','tnr']) if(!t[k]||!reise(t)||k==='tnr'&&t.art!=='flug') delete t[k];
     entwurf=null; merke([]); setze(t); navigator.storage?.persist?.().catch(()=>{});
     if(n){ersetze('#t-'+t.id);zeichne()}else zurueck();
     if(kal&&t.art!=='ausweis'){if(t.datum)kalender(t);else toast('Ohne Datum kein Kalendereintrag.')}

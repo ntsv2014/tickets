@@ -101,7 +101,7 @@ const Import=(()=>{
   }
   /* Texterkennung (Tesseract) direkt auf dem Gerät; wird erst geladen, wenn ein Foto oder Scan kommt */
   let ocr=null, ocrEnde=0;
-  async function text(canvas){
+  async function text(canvas,art=''){
     clearTimeout(ocrEnde);
     ocr??=(async()=>{
       if(!window.Tesseract) await new Promise((ok,no)=>{const s=document.createElement('script');s.src='lib/tesseract.min.js';s.onload=ok;s.onerror=()=>no(new Error('Die Texterkennung konnte nicht geladen werden.'));document.head.append(s)});
@@ -139,7 +139,12 @@ const Import=(()=>{
         e=await lies(flach(c,Math.round(h*z*3)),'3'); e.W=e.W.map(v=>{const x=v.x/z+x0,r=v.r/z+x0;return {...v,x,r,y:v.y/z+y0+k*(x+r)/2,h:v.h/z}});
       }
       o=await lies(canvas,'3');
-      return await nachlesen(canvas,zeilen(k,f,e,o),lies);
+      const Z=await nachlesen(canvas,zeilen(k,f,e,o),lies);
+      if(art==='ausweis'){ // maschinenlesbare Zeilen von Pass und Personalausweis: nur Großbuchstaben, Ziffern und „<“
+        await w.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<'});
+        Z.mrz=''; for(const c of [canvas,flach(canvas)]){Z.mrz+=(await w.recognize(c,{},{text:true})).data.text+'\n';const m=Felder.mrz(Z.mrz);if(m.nr&&m.datum)break}
+      }
+      return Z;
     }finally{ocrEnde=setTimeout(()=>{ocr=null;w.terminate()},60000)} // Speicher wieder freigeben
   }
   function dreh(c,grad){
@@ -261,7 +266,7 @@ const Import=(()=>{
     if(!/^[A-Z]{3}$/.test(f(30,33))||!/^[A-Z]{3}$/.test(f(33,36))||!(tag>=1&&tag<=366)) return null;
     let best=null; for(const j of [-1,0,1]){const d=new Date(Date.UTC(jetzt.getFullYear()+j,0,tag)); if(!best||Math.abs(d-jetzt)<Math.abs(best-jetzt)) best=d}
     const flug=f(36,39)+' '+f(39,44).replace(/^0+/,''), sitz=f(48,52).replace(/^0+/,'');
-    return {art:'flug',titel:f(30,33)+' → '+f(33,36)+' · '+flug,datum:best.toISOString().slice(0,10),platz:sitz,nr:f(23,30),l:f(2,22).split('/').reverse().join(' ').toLowerCase().replace(/(^|[\s-])\p{L}/gu,x=>x.toUpperCase())};
+    return {art:'flug',titel:f(30,33)+' → '+f(33,36)+' · '+flug,start:f(30,33),ziel:f(33,36),linie:flug,datum:best.toISOString().slice(0,10),platz:sitz,nr:f(23,30),l:f(2,22).split('/').reverse().join(' ').toLowerCase().replace(/(^|[\s-])\p{L}/gu,x=>x.toUpperCase())};
   }
 
   async function entpacke(b){
@@ -375,7 +380,7 @@ const Import=(()=>{
           let z=pdfZeilen(c.items);
           const cs=await alleCodes([2000,3400],async lang=>{
             const k=await seite(s,lang), px=k.getContext('2d').getImageData(0,0,k.width,k.height);
-            if(!z.length&&i<=3&&lang===2000){melde('Lese den Text …');try{z=await text(k)}catch{ohneText=true}}
+            if(!z.length&&i<=3&&lang===2000){melde('Lese den Text …');try{z=await text(k,d.art)}catch{ohneText=true}}
             k.width=0; return px;
           });
           sitzZu(cs,z);
@@ -385,7 +390,7 @@ const Import=(()=>{
         anh.push({name:f.name,typ:'application/pdf',bytes:b});
       }else if(a==='bild'){
         let bm; try{bm=await createImageBitmap(f)}catch{throw new Error('„'+f.name+'“ lässt sich nicht als Bild öffnen.')}
-        const cs=await alleCodes([2400,1200,...(Math.max(bm.width,bm.height)>2600?[5000]:[])],m=>pixel(bm,m)); d.codes.push(...cs); melde('Lese den Text …'); try{const z=await text(fuerText(bm)); seiten.push(z); sitzZu(cs,z)}catch{ohneText=true}
+        const cs=await alleCodes([2400,1200,...(Math.max(bm.width,bm.height)>2600?[5000]:[])],m=>pixel(bm,m)); d.codes.push(...cs); melde('Lese den Text …'); try{const z=await text(fuerText(bm),d.art); seiten.push(z); sitzZu(cs,z)}catch{ohneText=true}
         const kurz=Zuschnitt.istFoto(f.type,bm.width,bm.height)?await beschneide(bm,cs):null; bm.close();
         anh.push(kurz?{...alsJpg(f.name),bytes:kurz,ganz:{name:f.name,typ:f.type||'image/jpeg',bytes:b}}:{name:f.name,typ:f.type||'image/jpeg',bytes:b});
       }else throw new Error('„'+f.name+'“ ist weder PDF noch Bild noch Wallet-Datei.');
@@ -393,7 +398,10 @@ const Import=(()=>{
     // erneut gelesene Codes nicht doppelt führen, aber die Zuordnung zum Strichcode übernehmen
     const seen=new Map(); d.codes=d.codes.filter(c=>{const k=c.f+'|'+(c.b||c.t),da=seen.get(k);if(da){da.g??=c.g;return false}seen.set(k,c);return true});
     for(const c of d.codes){const k=bordkarte(c.t);if(k){const {l,...r}=k;c.l=c.l||l;for(const x in r)if(!d[x])d[x]=r[x]}}
-    if(seiten.some(z=>z.length)) Felder.fuelle(seiten,d);
+    if(seiten.some(z=>z.length)){ // merken, was aus dem Text kam: Wird die Art im Formular geändert, liest neuArt() daraus noch einmal
+      const vor={...d}; Felder.fuelle(seiten,d); d.z=[...(d.z||[]),...seiten]; d.auto={...d.auto};
+      for(const k of ['titel','datum','zeit','ort','bereich','reihe','platz','nr','tnr','start','ziel','linie','notiz']) if(d[k]&&!vor[k]) d.auto[k]=d[k];
+    }
     // was bei allen Karten gleich ist (etwa Block und Reihe), gilt für den Eintrag, der Rest steht beim Code
     const mit=d.codes.filter(c=>c.sitz);
     if(mit.length){
