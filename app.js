@@ -58,11 +58,13 @@ const kartenFarbe=w=>{const [h,k]=hs(w);return h==null?'':Farbe.karte(h,k)}, kFa
 let lt=0;
 function leiste(){clearTimeout(lt);lt=setTimeout(async()=>{try{
   if(!('caches' in window)) return;
-  const [h,k]=hs(), dunkel=localStorage.getItem(THEME)==='dark', L=h==null?0:dunkel?14:Math.min(dunkelheit(h,k),24), S=(dunkel?60:70)*(k||0)/100;
+  // „Automatisch“: wie das Handy gerade aussieht. Neu gerechnet wird nur nach einer anderen Wahl, sonst wechselte die Farbe morgens und abends.
+  const T=localStorage.getItem(THEME)||'auto', wahl=(localStorage.getItem(FARBE)||'')+'|'+T; if(localStorage.getItem('tickets.leiste')===wahl&&await caches.has('tickets-manifest')) return;
+  const [h,k]=hs(), dunkel=T==='dark'||T==='auto'&&matchMedia('(prefers-color-scheme:dark)').matches, L=h==null?0:dunkel?14:Math.min(dunkelheit(h,k),24), S=(dunkel?60:70)*(k||0)/100;
   const farbe=h==null?(dunkel?'#390e17':'#681223'):'#'+rgb(h,S,L).map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('');
   const m=await (await fetch('manifest.webmanifest?original')).json(), c=await caches.open('tickets-manifest'), da=await c.match('manifest.webmanifest');
-  const neu=JSON.stringify({...m,theme_color:farbe}); if(da&&await da.text()===neu) return;
-  await c.put('manifest.webmanifest',new Response(neu,{headers:{'content-type':'application/manifest+json'}}));
+  const neu=JSON.stringify({...m,theme_color:farbe}); if(!da||await da.text()!==neu) await c.put('manifest.webmanifest',new Response(neu,{headers:{'content-type':'application/manifest+json'}}));
+  localStorage.setItem('tickets.leiste',wahl);
 }catch{}},800)}
 function faerbe(){
   leiste();
