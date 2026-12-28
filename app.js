@@ -18,7 +18,7 @@ const I={
   ausweis:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.500" cy="10.500" r="2"/><path d="M5.500 15.500c.5-1.600 1.600-2.300 3-2.300s2.500.7 3 2.300M14.500 9.500h3.500M14.500 13h3.500"/>',
   sonst:'<rect x="4" y="4" width="16" height="16" rx="2.500"/><path d="M8 9h8M8 13h8M8 17h4"/>',
   plus:'<path d="M12 5v14M5 12h14"/>', zurueck:'<path d="M15 5l-7 7 7 7"/>', info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
-  neu:'<path d="M20 12a8 8 0 1 1-2.340-5.660"/><path d="M20 4v5h-5"/>', stift:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>', datei:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  stift:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>', datei:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
   kamera:'<path d="M4 8h3l1.500-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>', teilen:'<path d="M12 15V4M8 7.500 12 4l4 3.500M5 12v8h14v-8"/>', weg:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', kal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>', qr:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500H14zM20 14v3M17 20h3M14 20h.01"/>', x:'<path d="M6 6l12 12M18 6 6 18"/>'};
 // Symbol eines Eintrags: Kategorie des Events, sonst die Art
 const katBild=(t,k=Farbe.kat(t))=>k==='fussball'?BALL:ico(I[k]||I[t.art],k?32:26,k?1.5:1.8);
@@ -268,10 +268,10 @@ function kopf(){
   const t=h.startsWith('#t-')?finde(h.slice(3)):null;
   const titel=!unter?'Tickets':h==='#info'?'Info':h==='#form'?(entwurf?.neu?'Neu':'Bearbeiten'):ART[t?.art]||'';
   $('#top').innerHTML=(unter?`<button class="ib plain" id="zur" aria-label="Zurück">${ico(I.zurueck,26,2.4)}</button>`:'')+`<h1>${titel}</h1>`+
-    (offen&&!unter?`<button class="ib${laeuft?' spin':''}" id="syn" aria-label="Abgleichen" ${laeuft?'disabled':''}>${ico(I.neu,22)}</button><button class="ib" id="inf" aria-label="Info und Einstellungen">${ico(I.info,24)}</button><button class="ib" id="add" aria-label="Hinzufügen">${ico(I.plus,24,2.2)}</button>`:'')+
+    (offen&&!unter?`<button class="ib" id="inf" aria-label="Info und Einstellungen">${ico(I.info,24)}</button><button class="ib" id="add" aria-label="Hinzufügen">${ico(I.plus,24,2.2)}</button>`:'')+
     (t&&darf(t)?`<button class="ib" id="edit" aria-label="Bearbeiten">${ico(I.stift,22)}</button>`:'');
   const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
-  on('#zur',zurueck); on('#syn',abgleich); on('#inf',()=>location.hash='info'); on('#add',neu);
+  on('#zur',zurueck); on('#inf',()=>location.hash='info'); on('#add',neu);
   on('#edit',()=>{entwurf={...structuredClone(t),anh:[],raus:[]};location.hash='form'});
   const tb=$('#tabs'); tb.hidden=!offen||unter;
   if(!tb.hidden){tb.innerHTML=FILTER.map(([k,n])=>`<button data-f="${k}" class="${k===filter?'on':''}" aria-pressed="${k===filter}">${n}</button>`).join('');tb.querySelectorAll('button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;zeichne()})}

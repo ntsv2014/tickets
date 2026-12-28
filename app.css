@@ -14,7 +14,6 @@ header :focus-visible{outline-color:#fff}
 .top h1{flex:1;margin:0;font-size:19px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ib{border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:50%;width:40px;height:40px;padding:0;display:grid;place-items:center;flex:none}
 .ib.plain{background:none;margin-left:-8px}
-.ib.spin svg{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .tabs{display:flex;gap:6px;max-width:932px;margin:10px auto 0}
 .tabs button{flex:1;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-weight:600;font-size:15px;min-height:38px;padding:0 6px;white-space:nowrap}
 .tabs button.on{background:#fff;color:var(--tab)}
