@@ -84,9 +84,13 @@ thema(localStorage.getItem(THEME)||'auto');
 /* ---------- GitHub ---------- */
 class ApiFehler extends Error{constructor(s,m){super(m);this.status=s}}
 async function gh(pfad,o={}){
-  let r; try{r=await fetch('https://api.github.com/repos/'+cfg.owner+'/'+cfg.repo+pfad,{cache:'no-store',...o,headers:{Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json',...o.headers}})}
-  catch{throw new ApiFehler(0,'Keine Verbindung')}
-  if(!r.ok) throw new ApiFehler(r.status,r.status===401?'GitHub lehnt den Schlüssel ab. Er ist ungültig oder abgelaufen.':r.status===403||r.status===404?`Der Schlüssel darf „${cfg.repo}“ nicht lesen oder schreiben. Bei GitHub im Token das Repository ergänzen (Contents: Read and write).`:'GitHub antwortet mit '+r.status);
+  const hole=token=>fetch('https://api.github.com/repos/'+cfg.owner+'/'+cfg.repo+pfad,{cache:'no-store',...o,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json',...o.headers}});
+  let r; try{
+    r=await hole(cfg.token);
+    // hier veraltet, in der Einkaufsliste schon erneuert: deren Schlüssel übernehmen, wenn GitHub ihn annimmt
+    const neu=shopKey(); if(r.status===401&&neu&&neu!==cfg.token){const x=await hole(neu);if(x.status!==401){r=x;cfg={...cfg,token:neu};localStorage.setItem(LS,JSON.stringify(cfg))}}
+  }catch{throw new ApiFehler(0,'Keine Verbindung')}
+  if(!r.ok) throw new ApiFehler(r.status,r.status===401?'GitHub lehnt den GitHub-Schlüssel ab. Er ist ungültig oder abgelaufen. Der Familienschlüssel ist davon nicht betroffen.':r.status===403||r.status===404?`Der Schlüssel darf „${cfg.repo}“ nicht lesen oder schreiben. Bei GitHub im Token das Repository ergänzen (Contents: Read and write).`:'GitHub antwortet mit '+r.status);
   return r;
 }
 async function heil(b,sha){ // Git-Prüfsumme des Inhalts
@@ -638,9 +642,13 @@ async function speichern(){
 function zugang(){
   const c=cfg||{owner:'ntsv2014',repo:'tickets-daten',token:''}, m=$('#main');
   if(phase==='token'){
-    m.innerHTML=`<div class="eng"><form class="card" id="z"><p class="note">Die Tickets liegen verschlüsselt im privaten Repository „${esc(c.repo)}“. Dafür braucht die App einen GitHub-Schlüssel mit Zugriff darauf (Contents: Read and write).</p>
-      <label for="zt">GitHub-Schlüssel</label><input id="zt" type="password" value="${esc(c.token)}" autocomplete="off" placeholder="github_pat_…"><p class="err" role="alert">${esc(fehler)}</p><div class="knoepfe" style="margin-top:14px"><button class="btn">Weiter</button></div></form></div>`;
-    $('#z').onsubmit=e=>{e.preventDefault();const t=$('#zt').value.replace(/[\s"'„“]/g,'');if(!t)return;cfg={owner:c.owner,repo:c.repo,token:t};localStorage.setItem(LS,JSON.stringify(cfg));fehler='';start()};
+    m.innerHTML=`<div class="eng"><form class="card" id="z"><h2>Zugang zu GitHub</h2><p class="note">Am einfachsten: die Einkaufsliste in diesem Browser anmelden und Tickets neu öffnen. Dann geht es von selbst.</p><p class="note">Sonst hier den GitHub-Schlüssel einfügen. Er beginnt mit „github_pat_“ und braucht Zugriff auf „${esc(c.repo)}“ (Contents: Read and write). Der Familienschlüssel ist ein anderer.</p>
+      <label for="zt">GitHub-Schlüssel</label><input id="zt" type="password" autocomplete="new-password" placeholder="github_pat_…"><p class="err" role="alert">${esc(fehler)}</p><div class="knoepfe" style="margin-top:14px"><button class="btn">Weiter</button></div></form></div>`;
+    $('#z').onsubmit=e=>{e.preventDefault();const t=$('#zt').value.replace(/[\s"'„“]/g,'');if(!t)return;
+      // verwechselt: Der Familienschlüssel darf nie als GitHub-Schlüssel verschickt werden
+      if(ausText(t)){neuerRoh=ausText(t);put('neuerRoh',neuerRoh).catch(()=>{});fehler='Das ist der Familienschlüssel. Er ist gemerkt, jetzt fehlt noch der GitHub-Schlüssel.';return zeichne()}
+      if(!/^(github_pat_|gh[a-z]_)\w{20,}$/.test(t)){fehler='Das ist kein GitHub-Schlüssel. Er beginnt mit „github_pat_“.';return zeichne()}
+      cfg={owner:c.owner,repo:c.repo,token:t};localStorage.setItem(LS,JSON.stringify(cfg));fehler='';start()};
     return;
   }
   const P={
@@ -673,6 +681,8 @@ async function oeffne(){
 async function start(){
   if(await get('bereich')) await kv('readwrite',s=>s.clear()); // Rest eines persönlichen Bereichs (v7, v8)
   key=await get('key')||null; roh=await get('roh')||null; tresor=await get('tresor')||null;
+  // bis v28 ließ sich hier aus Versehen der Familienschlüssel als GitHub-Schlüssel speichern
+  if(cfg&&ausText(cfg.token||'')){neuerRoh??=ausText(cfg.token);localStorage.removeItem(LS);cfg=shopKey()?{owner:cfg.owner,repo:cfg.repo,token:shopKey()}:null;if(cfg)localStorage.setItem(LS,JSON.stringify(cfg))}
   if(neuerRoh) await put('neuerRoh',neuerRoh); else neuerRoh=await get('neuerRoh')||null; // Link gescannt, bevor der GitHub-Schlüssel da ist
   if(roh||(key&&!neuerRoh)) return oeffne(); // ein gescannter Schlüssel hilft im Abgleich, falls der eigene nicht passt
   if(!cfg){phase='token';return zeichne()}
@@ -701,7 +711,7 @@ function info(){
   farbrad({lies:()=>localStorage.getItem(FARBE),setz:w=>{localStorage.setItem(FARBE,w);thema(localStorage.getItem(THEME)||'auto')},fertig:farbeMerken});
   $('#verb')&&($('#verb').onclick=verbinden); $('#kopie')&&($('#kopie').onclick=()=>kopieDialog('Familienschlüssel',KOPIE));
   $('#tk').onclick=()=>{const d=$('#dlg');d.innerHTML=`<h3>GitHub-Schlüssel</h3><label for="nt">Neuer Schlüssel</label><input id="nt" type="password" autocomplete="off" placeholder="github_pat_…"><div class="knoepfe"><button class="btn sec" id="tNo">Abbrechen</button><button class="btn" id="tOk">Speichern</button></div>`;d.onclose=null;d.showModal();$('#tNo').onclick=()=>d.close();
-    $('#tOk').onclick=()=>{const t=$('#nt').value.replace(/[\s"'„“]/g,'');if(!t)return;cfg={...cfg,token:t};localStorage.setItem(LS,JSON.stringify(cfg));d.close();zurueck();abgleich()}};
+    $('#tOk').onclick=()=>{const t=$('#nt').value.replace(/[\s"'„“]/g,'');if(!t)return;if(!/^(github_pat_|gh[a-z]_)\w{20,}$/.test(t))return toast(ausText(t)?'Das ist der Familienschlüssel, nicht der GitHub-Schlüssel.':'Ein GitHub-Schlüssel beginnt mit „github_pat_“.');cfg={...cfg,token:t};localStorage.setItem(LS,JSON.stringify(cfg));d.close();zurueck();abgleich()}};
 }
 
 const RAD='<div class="frad" id="rad" role="slider" tabindex="0" aria-label="Farbe wählen: Richtung ist der Farbton, Abstand zur Mitte die Kräftigkeit" aria-valuemin="0" aria-valuemax="359"><span class="knob" id="knob"></span></div>';
