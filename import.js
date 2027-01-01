@@ -21,7 +21,7 @@ const Import=(()=>{
   const gleich=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
 
   // ein Code als Bild: aus dem Inhalt neu gezeichnet, sonst der Ausschnitt aus dem Original
-  async function bild(c){
+  async function bild(c,klar){
     if(c.img) return c.img;
     const z=await zxing();
     const r=await z.writeBarcode(c.b?unb64(c.b):c.t,{format:c.f,scale:1,addQuietZones:true,...(c.o?{options:c.o}:{})});
@@ -30,6 +30,8 @@ const Import=(()=>{
     const svg=new DOMParser().parseFromString(r.svg,'image/svg+xml').documentElement;
     if(!svg.hasAttribute('viewBox')) svg.setAttribute('viewBox','0 0 '+parseFloat(svg.getAttribute('width'))+' '+parseFloat(svg.getAttribute('height')));
     if(LINEAR.test(c.f)) svg.setAttribute('preserveAspectRatio','none');
+    // ohne weißen Grund, damit im Vollbild der hellere Grund dahinter zu sehen ist
+    if(klar) svg.querySelectorAll('rect[fill="#fff"],rect[fill="#FFF"],rect[fill="#ffffff"],rect[fill="#FFFFFF"],rect[fill="white"]').forEach(r=>r.remove());
     svg.setAttribute('shape-rendering','crispEdges');
     return 'data:image/svg+xml;base64,'+b64(new TextEncoder().encode(new XMLSerializer().serializeToString(svg)));
   }

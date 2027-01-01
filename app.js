@@ -325,7 +325,7 @@ function gruppen(cs){
 }
 const klasse=c=>/PDF417/i.test(c.f)?'pdf417':Import.linear(c.f)?'breit':'';
 function codeHtml(t,i,l=true){const c=t.codes[i];return `<button class="code ${klasse(c)}" data-i="${i}" aria-label="Code groß zeigen"><img alt="${esc(c.f)}" data-c="${i}">${l&&c.l&&c.l!==c.wer?`<small>${esc(c.l)}</small>`:''}${Import.linear(c.f)||(t.art==='ausweis'&&c.t.length<=30)?`<small>${esc(c.t)}</small>`:''}</button>`}
-async function male(el,codes){for(const im of el.querySelectorAll('img[data-c]')) try{im.src=await Import.bild(codes[+im.dataset.c]);await im.decode();Import.groesse(im)}catch{im.replaceWith('Code lässt sich nicht zeichnen, bitte das Original zeigen.')}}
+async function male(el,codes,klar){for(const im of el.querySelectorAll('img[data-c]')) try{im.src=await Import.bild(codes[+im.dataset.c],klar);await im.decode();Import.groesse(im)}catch{im.replaceWith('Code lässt sich nicht zeichnen, bitte das Original zeigen.')}}
 // alle Tickets derselben Veranstaltung, auch wenn sie in getrennten Einträgen liegen: [{t, i:[Codes]}]
 const norm=x=>(x||'').toLowerCase().replace(/[^\p{L}\d]/gu,'');
 function karten(t){
@@ -422,8 +422,9 @@ function vollAuf(html){const v=$('#voll');v.innerHTML=`<button class="ib zu" ari
 function gross(K,x,i){
   // je Ticket dieselbe Art Code wie der angetippte, damit beim Einlass nur gewischt werden muss
   const lin=Import.linear(K[x].t.codes[i].f), W=K.map((k,j)=>j===x?i:k.i.find(n=>Import.linear(k.t.codes[n].f)===lin)??k.i[0]), n=K.length;
-  const v=vollAuf(`<div class="codes">${K.map((k,j)=>`<div class="seite" data-k="${j}">${werHtml(k.t.codes[W[j]])}${codeHtml(k.t,W[j])}</div>`).join('')}</div>${n>1?`<div class="punkte">${x+1} / ${n}</div>`:''}`), c=v.querySelector('.codes');
-  c.querySelectorAll('.seite').forEach(s=>{male(s,K[+s.dataset.k].t.codes)}); c.scrollLeft=x*c.clientWidth;
+  // Helligkeit: Browser lassen sie nicht stellen. Der HDR-Grund (hell.avif, 1000 cd/m²) leuchtet auf HDR-Bildschirmen heller als normales Weiß.
+  const v=vollAuf(`<img class="hell" src="hell.avif" alt=""><div class="codes">${K.map((k,j)=>`<div class="seite" data-k="${j}">${werHtml(k.t.codes[W[j]])}${codeHtml(k.t,W[j])}</div>`).join('')}</div>${n>1?`<div class="punkte">${x+1} / ${n}</div>`:''}`), c=v.querySelector('.codes');
+  c.querySelectorAll('.seite').forEach(s=>{male(s,K[+s.dataset.k].t.codes,true)}); c.scrollLeft=x*c.clientWidth;
   const p=v.querySelector('.punkte');
   // beim Schließen steht darunter dasselbe Ticket
   if(n>1) c.addEventListener('scroll',()=>{const j=Math.round(c.scrollLeft/c.clientWidth);p.textContent=j+1+' / '+n;const u=$('#codes');if(u)u.scrollLeft=j*u.clientWidth},{passive:true});
