@@ -33,6 +33,8 @@ const Import=(()=>{
     svg.setAttribute('shape-rendering','crispEdges');
     return 'data:image/svg+xml;base64,'+b64(new TextEncoder().encode(new XMLSerializer().serializeToString(svg)));
   }
+  // Anzeigebreite: 240 px sind auf Handys rund 38 mm samt weißem Rand; dichte Codes (Bahn) bis 300 px, damit die Punkte groß genug bleiben
+  const groesse=im=>{if(im.src.startsWith('data:image/svg'))im.style.setProperty('--q',Math.min(300,Math.max(240,im.naturalWidth*4))+'px')};
   function ausschnitt(img,p){
     const xs=['topLeft','topRight','bottomLeft','bottomRight'].map(k=>p[k].x), ys=['topLeft','topRight','bottomLeft','bottomRight'].map(k=>p[k].y);
     const x0=Math.min(...xs),y0=Math.min(...ys),w=Math.max(...xs)-x0,h=Math.max(Math.max(...ys)-y0,w*.12),m=Math.max(w,h)*.06;
@@ -417,5 +419,5 @@ const Import=(()=>{
     const p=await oeffnePdf(bytes), w=Math.min(2400,Math.max(1400,innerWidth*devicePixelRatio*1.6));
     for(let i=1;i<=p.numPages;i++) ziel.append(await seite(await p.getPage(i),w));
   }
-  return {bild,dateien,beschnitten,pdfSeiten,linear:f=>LINEAR.test(f)};
+  return {bild,groesse,dateien,beschnitten,pdfSeiten,linear:f=>LINEAR.test(f)};
 })();

@@ -325,7 +325,7 @@ function gruppen(cs){
 }
 const klasse=c=>/PDF417/i.test(c.f)?'pdf417':Import.linear(c.f)?'breit':'';
 function codeHtml(t,i,l=true){const c=t.codes[i];return `<button class="code ${klasse(c)}" data-i="${i}" aria-label="Code groß zeigen"><img alt="${esc(c.f)}" data-c="${i}">${l&&c.l&&c.l!==c.wer?`<small>${esc(c.l)}</small>`:''}${Import.linear(c.f)||(t.art==='ausweis'&&c.t.length<=30)?`<small>${esc(c.t)}</small>`:''}</button>`}
-async function male(el,codes){for(const im of el.querySelectorAll('img[data-c]')) try{im.src=await Import.bild(codes[+im.dataset.c])}catch{im.replaceWith('Code lässt sich nicht zeichnen, bitte das Original zeigen.')}}
+async function male(el,codes){for(const im of el.querySelectorAll('img[data-c]')) try{im.src=await Import.bild(codes[+im.dataset.c]);await im.decode();Import.groesse(im)}catch{im.replaceWith('Code lässt sich nicht zeichnen, bitte das Original zeigen.')}}
 // alle Tickets derselben Veranstaltung, auch wenn sie in getrennten Einträgen liegen: [{t, i:[Codes]}]
 const norm=x=>(x||'').toLowerCase().replace(/[^\p{L}\d]/gu,'');
 function karten(t){

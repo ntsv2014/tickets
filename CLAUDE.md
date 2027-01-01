@@ -36,3 +36,4 @@
 - Flug und Bahn: `start`, `ziel`, `linie`, `tnr`, `nr` (Reservierungscode/Auftragsnummer). `t.von` ist die Person, die den Eintrag angelegt hat, nicht der Start. Der Titel entsteht aus der Strecke (`Felder.strecke()`), ältere Einträge zerlegt `Felder.teile()`.
 - Ausweise: `Felder.mrz()` liest die maschinenlesbaren Zeilen (eigener Durchgang in `text()`), übernommen wird nur, was zur Prüfziffer passt; sonst bleibt die Nummer leer.
 - Link aus Family Apps (Repo `schluessel`): `#ein=` base64url von `{n,t,a,f,k}`, `nimmLink()`. Nötig vor allem auf dem iPhone, wo jede App auf dem Home-Bildschirm einen eigenen Speicher hat und dort den Link eingefügt bekommt. Sofort aus der Adresse entfernen.
+- Größe der Codes (Ingo, 01.01.2027: im Vollbild zu groß für die Scanner am Einlass): QR/Aztec/DataMatrix 240 px (rund 38 mm samt Rand, auf jedem Gerät gleich), dichte Codes bis 300 px (`Import.groesse()`, `--q`), in der Ticketansicht 200 px. Nicht an die Bildschirmbreite koppeln.
